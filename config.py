@@ -1,6 +1,7 @@
+import os
 from pathlib import Path
 
-HEADLESS = False
+HEADLESS = os.getenv("HEADLESS", "false").lower() in {"1", "true", "yes"}
 HISTORY_FILE = Path("tft_history.json")
 LATEST_CSV = Path("tft_4v4_latest.csv")
 DEBUG_DIR = Path("tft_debug")

@@ -6,7 +6,16 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from config import PAGES_DIR, POINTS, TAUNT_BEHIND, TAUNT_TIE, TIE_THRESHOLD
+from config import (
+    ACHIEVE_FILE,
+    HISTORY_FILE,
+    LATEST_CSV,
+    PAGES_DIR,
+    POINTS,
+    TAUNT_BEHIND,
+    TAUNT_TIE,
+    TIE_THRESHOLD,
+)
 from tiers import APEX, GOAL_RE, SHORT_TO_TIER
 
 TEAMS = ["A팀", "B팀"]
@@ -329,12 +338,19 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 
 
 def publish_to_pages() -> None:
-    subprocess.run(["git", "add", str(PAGES_DIR)], check=True)
+    paths = [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE]
+    path_args = [str(path) for path in paths]
+    subprocess.run(["git", "add", "--", *path_args], check=True)
     # returncode 0 = 스테이징된 변경 없음
-    no_change = subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode == 0
+    no_change = subprocess.run(
+        ["git", "diff", "--cached", "--quiet", "--", *path_args]
+    ).returncode == 0
     if no_change:
-        print("웹페이지 변경 없음, push 생략")
+        print("발행할 변경 없음, push 생략")
         return
-    subprocess.run(["git", "commit", "-m", f"update {datetime.now():%Y-%m-%d %H:%M}"], check=True)
+    subprocess.run(
+        ["git", "commit", "-m", f"update {datetime.now():%Y-%m-%d %H:%M}", "--", *path_args],
+        check=True,
+    )
     subprocess.run(["git", "push"], check=True)
     print("웹페이지 업로드 완료")
