@@ -1,10 +1,31 @@
 import re
+from html.parser import HTMLParser
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from config import DEBUG_DIR
 from parser import RANK_RE, find_solo_rank
+
+
+class BodyTextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.skip_depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in {"script", "style"}:
+            self.skip_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"script", "style"} and self.skip_depth:
+            self.skip_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self.skip_depth and data.strip():
+            self.parts.append(data.strip())
 
 
 def build_profile_url(riot_id: str) -> str:
@@ -43,15 +64,45 @@ def wait_for_rank(page, timeout_ms: int = 15000) -> str:
 
 def scrape_player(page, player: dict) -> tuple[tuple | None, str | None]:
     url = build_profile_url(player["riot_id"])
+    browser_error = None
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=45000)
         page.wait_for_timeout(2000)
         click_refresh(page)
         body = wait_for_rank(page)
     except PlaywrightTimeoutError:
-        return None, "페이지 로딩 시간 초과"
+        browser_error = "페이지 로딩 시간 초과"
     except Exception as e:
-        return None, f"브라우저 오류: {e}"
+        browser_error = f"브라우저 오류: {e}"
+
+    found = find_solo_rank(body) if browser_error is None else None
+    if found is not None:
+        return found, None
+
+    found, http_error = scrape_player_http(player)
+    if found is not None:
+        return found, None
+    if browser_error:
+        return None, f"{browser_error}; {http_error}"
+    return None, http_error
+
+
+def scrape_player_http(player: dict) -> tuple[tuple | None, str | None]:
+    try:
+        request = Request(
+            build_profile_url(player["riot_id"]),
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Accept-Language": "ko-KR,ko;q=0.9",
+            },
+        )
+        with urlopen(request, timeout=45) as response:
+            raw_html = response.read().decode("utf-8", "replace")
+        parser = BodyTextParser()
+        parser.feed(raw_html)
+        body = "\n".join(parser.parts)
+    except Exception as e:
+        return None, f"HTTP 조회 오류: {e}"
 
     found = find_solo_rank(body)
     if found is None:
