@@ -17,11 +17,6 @@ TIER_SHORT = {
 }
 SHORT_TO_TIER = {v: k for k, v in TIER_SHORT.items()}
 
-TIER_KO = {
-    "IRON": "아이언", "BRONZE": "브론즈", "SILVER": "실버", "GOLD": "골드",
-    "PLATINUM": "플래티넘", "EMERALD": "에메랄드", "DIAMOND": "다이아몬드",
-    "MASTER": "마스터", "GRANDMASTER": "그랜드마스터", "CHALLENGER": "챌린저",
-}
 KO_TIER = {
     "아이언": "IRON", "브론즈": "BRONZE", "실버": "SILVER", "골드": "GOLD",
     "플래티넘": "PLATINUM", "플레티넘": "PLATINUM", "에메랄드": "EMERALD",
@@ -82,9 +77,3 @@ def parse_goal(goal: str) -> int:
     div = dm.group(1)
     lp = int(dm.group(2) or 0)
     return TIER_BASE[tier] + DIV_OFFSET[div] + lp
-
-
-def goal_label(goal: str) -> str:
-    """'E4 0' -> '에메랄드', 'M 0' -> '마스터'"""
-    m = GOAL_RE.match(goal)
-    return TIER_KO[SHORT_TO_TIER[m.group(1).upper()]]

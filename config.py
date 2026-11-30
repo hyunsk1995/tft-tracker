@@ -3,7 +3,6 @@ from pathlib import Path
 HEADLESS = False
 HISTORY_FILE = Path("tft_history.json")
 LATEST_CSV = Path("tft_4v4_latest.csv")
-KAKAO_TXT = Path("tft_kakao_summary.txt")
 DEBUG_DIR = Path("tft_debug")
 PAGES_DIR = Path("docs")
 
