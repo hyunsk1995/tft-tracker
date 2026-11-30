@@ -32,3 +32,5 @@ TAUNT_TIE = "두 팀 막상막하네요. 누가 먼저 무너질지 기대됩니
 
 ACHIEVE_FILE = Path("tft_achievements.json")   # 달성 순서 기록
 POINTS = [8, 7, 6, 5, 4, 3, 2, 1]              # 1등~8등 점수
+
+MANUAL_FILE = Path("leaderboard.json")          # 수동 달성 시각 입력

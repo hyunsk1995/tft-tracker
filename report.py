@@ -165,15 +165,18 @@ def _rank_text(short_rank: str) -> str:
 
 
 def _goal_text(goal: str) -> str:
-    """'E4 0' -> 'Emerald 4 0 LP', 'M 0' -> 'Master 0 LP'"""
+    """'E4 0' -> 'Emerald 4', 'E4 50' -> 'Emerald 4 50 LP', 'M 0' -> 'Master'"""
     m = GOAL_RE.match(goal)
     tier = SHORT_TO_TIER[m.group(1).upper()]
     nums = re.findall(r"\d+", m.group(2))
     if tier in APEX:
-        return _fmt(tier, None, nums[0] if nums else "0")
+        lp = nums[0] if nums else "0"
+        base = tier.title()
+        return base if lp == "0" else f"{base} {lp} LP"
     div = nums[0] if nums else None
     lp = nums[1] if len(nums) > 1 else "0"
-    return _fmt(tier, div, lp)
+    base = f"{tier.title()} {div}" if div else tier.title()
+    return base if lp == "0" else f"{base} {lp} LP"
 
 
 def _team_stats(rows: list[dict], team: str) -> dict:
@@ -258,8 +261,11 @@ def _lb_row(rank: str, r: dict, when: str, pts: int) -> str:
 
 
 def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
-    # 달성 시각 오름차순 (같은 시각이면 rows 순서 유지)
-    achieved = sorted((r for r in rows if r["이름"] in ach), key=lambda r: ach[r["이름"]])
+    # 달성 시각 문자열 오름차순 (형식이 같아서 문자열 정렬로 시간순이 맞는다)
+    achieved = sorted(
+        (r for r in rows if r["이름"] in ach),
+        key=lambda r: ach[r["이름"]],
+    )
     pending = [r for r in rows if r["이름"] not in ach]
 
     points = {t: 0 for t in TEAMS}
@@ -271,10 +277,9 @@ def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
     for r in pending:
         body.append(_lb_row("-", r, "미달성", 0))
 
-    body_html = "".join(body)
     table = (
         f'<table class="lb"><tr><th>순위</th><th>이름</th><th>달성일자</th><th>점수</th></tr>'
-        f'{body_html}</table>'
+        f'{"".join(body)}</table>'
     )
     pts_html = "".join(
         f'<div class="team-box"><h2>{esc(t)}</h2><div class="num">{points[t]}점</div></div>'
@@ -284,7 +289,6 @@ def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
         f'<section class="lb-box"><h2>달성 순서</h2>{table}</section>'
         f'<div class="pts">{pts_html}</div>'
     )
-
 
 def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
