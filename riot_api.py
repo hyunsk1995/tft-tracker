@@ -93,6 +93,42 @@ def _save_match_cache(cache: dict) -> None:
     )
 
 
+def ensure_current_set() -> int | None:
+    """캐시된 플레이어들의 최신 매치를 훑어 '현재 진행 중인 TFT 세트 번호'를 찾는다.
+
+    하루에 한 번만 갱신하고, 결과는 match_cache.json에 함께 저장한다.
+    """
+    cache = _load_match_cache()
+    today = datetime.now().date().isoformat()
+    cached = cache.get("_current_set")
+    if cached is not None and cache.get("_current_set_date") == today:
+        return cached
+
+    latest_set: int | None = None
+    puuids = [k for k in cache if not k.startswith("_")]
+    for puuid in puuids:
+        status, match_ids = _get_json(
+            f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids?start=0&count=1"
+        )
+        if status != 200 or not match_ids:
+            continue
+        status, match = _get_json(
+            f"{ASIA_BASE}/tft/match/v1/matches/{match_ids[0]}"
+        )
+        if status != 200 or not match:
+            continue
+        set_num = match.get("info", {}).get("tft_set_number")
+        if isinstance(set_num, int) and (latest_set is None or set_num > latest_set):
+            latest_set = set_num
+
+    if latest_set is not None:
+        cache["_current_set"] = latest_set
+        cache["_current_set_date"] = today
+        _save_match_cache(cache)
+        return latest_set
+    return cached
+
+
 def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
     """Riot ID(#태그 포함)로 PUUID를 조회한다. 결과는 파일에 캐싱."""
     cache = _load_puuid_cache()
@@ -157,10 +193,18 @@ def get_recent_placements(
 
     cache = _load_match_cache()
     entry = cache.get(puuid) if isinstance(cache.get(puuid), dict) else {}
+    global_set = ensure_current_set()
     placements_map: dict = entry.get("placements", {})     # match_id -> 등수(0=비솔로)
     solo_ids: list = list(entry.get("solo_ids", []))       # 솔로 경기 id, 최신순
     season_done = bool(entry.get("season_done"))
     current_set = entry.get("set")
+
+    if global_set is not None and current_set != global_set:
+        # 이 플레이어의 기록이 이전 시즌 것: 현재 시즌 데이터가 없는 것으로 본다.
+        placements_map = {}
+        solo_ids = []
+        season_done = False
+        current_set = global_set
 
     recent: list[int] = []            # 솔로 등수, 최신순
     recent_ids: list = []             # recent에 들어간 경기 id
@@ -207,18 +251,13 @@ def get_recent_placements(
 
                 info = match.get("info", {})
                 set_num = info.get("tft_set_number")
-                if details == 1 and start == 0 and current_set is not None and set_num != current_set:
-                    # 새 시즌이 시작됐다: 이전 시즌 캐시는 버린다
-                    placements_map = {}
-                    solo_ids = []
-                    season_done = False
-                    current_set = set_num
-                elif current_set is None:
-                    current_set = set_num
-                elif set_num != current_set:
-                    season_done = True                 # 시즌 경계 도달, 더 깊이 갈 필요 없음
+                if current_set is not None and set_num != current_set:
+                    # 현재 시즌이 아닌 기록: 여기까지만 보고 중단
+                    season_done = True
                     stop = True
                     break
+                elif current_set is None:
+                    current_set = set_num
                 if info.get("queue_id") != TFT_SOLO_QUEUE_ID:
                     placement = 0                      # 비솔로 기록
                 else:
