@@ -3,10 +3,9 @@ import sys
 import time
 
 import pandas as pd
-from playwright.sync_api import sync_playwright
 
 from achievements import update_achievements
-from config import HEADLESS, LATEST_CSV, PLAYERS
+from config import LATEST_CSV, PLAYERS
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 from report import build_html, publish_to_pages
 from scraper import scrape_player
@@ -20,29 +19,15 @@ def main() -> None:
     prev_map = load_yesterday_snapshot(history)
     rows: list[dict] = []
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=HEADLESS)
-        context = browser.new_context(
-            locale="ko-KR",
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-        )
-        page = context.new_page()
-
-        for i, player in enumerate(PLAYERS, start=1):
-            print(f"[{i}/{len(PLAYERS)}] {player['team']} {player['name']} 조회 중...")
-            found, error = scrape_player(page, player)
-            if error:
-                print(f"   ⚠ {error}")
-            else:
-                print(f"   ✓ {format_short_rank(*found)}")
-            rows.append(build_row(player, found, error, prev_map.get(player["name"])))
-            time.sleep(1.5)
-
-        browser.close()
+    for i, player in enumerate(PLAYERS, start=1):
+        print(f"[{i}/{len(PLAYERS)}] {player['team']} {player['name']} 조회 중...")
+        found, error = scrape_player(player)
+        if error:
+            print(f"   ⚠ {error}")
+        else:
+            print(f"   ✓ {format_short_rank(*found)}")
+        rows.append(build_row(player, found, error, prev_map.get(player["name"])))
+        time.sleep(1.5)
 
     save_history(history, rows)
     pd.DataFrame(rows).to_csv(LATEST_CSV, index=False, encoding="utf-8-sig")

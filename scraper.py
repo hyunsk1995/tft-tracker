@@ -1,12 +1,12 @@
-import re
+"""플레이어 랭크 조회: Riot API 우선, 실패 시 lolchess.gg HTTP 파싱 폴백."""
+
 from html.parser import HTMLParser
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
 from config import DEBUG_DIR
-from parser import RANK_RE, find_solo_rank
+from parser import find_solo_rank
+from riot_api import fetch_rank
 
 
 class BodyTextParser(HTMLParser):
@@ -34,56 +34,24 @@ def build_profile_url(riot_id: str) -> str:
     return f"https://lolchess.gg/profile/kr/{quote(slug)}"
 
 
-def click_refresh(page) -> None:
-    """갱신 버튼이 있으면 눌러서 최신 데이터를 받는다. 없으면 무시."""
-    btn = page.get_by_role("button", name=re.compile(r"갱신|새로고침|refresh|update", re.IGNORECASE))
-    if btn.count() == 0:
-        return
-    target = btn.first
+def scrape_player_api(player: dict) -> tuple[tuple | None, str | None]:
     try:
-        if not (target.is_visible() and target.is_enabled()):
-            return
-        target.click()
-        page.wait_for_timeout(2000)
-    except PlaywrightTimeoutError:
-        pass
-
-
-def wait_for_rank(page, timeout_ms: int = 15000) -> str:
-    """랭크 정보가 본문에 나타날 때까지 기다리고 본문 텍스트를 돌려준다."""
-    waited = 0
-    body = ""
-    while waited < timeout_ms:
-        body = page.inner_text("body")
-        if RANK_RE.search(body):
-            return body
-        page.wait_for_timeout(1000)
-        waited += 1000
-    return body
-
-
-def scrape_player(page, player: dict) -> tuple[tuple | None, str | None]:
-    url = build_profile_url(player["riot_id"])
-    browser_error = None
-    try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(2000)
-        click_refresh(page)
-        body = wait_for_rank(page)
-    except PlaywrightTimeoutError:
-        browser_error = "페이지 로딩 시간 초과"
+        return fetch_rank(player["riot_id"])
     except Exception as e:
-        browser_error = f"브라우저 오류: {e}"
+        return None, f"Riot API 오류: {e}"
 
-    found = find_solo_rank(body) if browser_error is None else None
+
+def scrape_player(player: dict) -> tuple[tuple | None, str | None]:
+    """Riot API로 조회하고, 실패하면 lolchess.gg HTTP 파싱으로 폴백한다."""
+    found, api_error = scrape_player_api(player)
     if found is not None:
         return found, None
 
     found, http_error = scrape_player_http(player)
     if found is not None:
         return found, None
-    if browser_error:
-        return None, f"{browser_error}; {http_error}"
+    if api_error:
+        return None, f"{api_error}; {http_error}"
     return None, http_error
 
 
