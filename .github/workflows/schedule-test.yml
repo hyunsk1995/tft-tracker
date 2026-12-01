@@ -1,0 +1,11 @@
+name: Schedule diagnostic
+
+on:
+  schedule:
+    - cron: "31 * * * *"   # 진단용: 임시 워크플로, 확인 후 삭제
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "scheduled trigger fired at $(date -u)"
