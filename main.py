@@ -7,6 +7,7 @@ import pandas as pd
 from achievements import update_achievements
 from config import LATEST_CSV, PLAYERS
 from history import build_row, load_history, load_yesterday_snapshot, save_history
+from riot_api import get_recent_placements
 from report import build_html, publish_to_pages
 from scraper import scrape_player
 from tiers import format_short_rank
@@ -22,11 +23,16 @@ def main() -> None:
     for i, player in enumerate(PLAYERS, start=1):
         print(f"[{i}/{len(PLAYERS)}] {player['team']} {player['name']} 조회 중...")
         found, error = scrape_player(player)
+        recent = None
         if error:
             print(f"   ⚠ {error}")
         else:
-            print(f"   ✓ {format_short_rank(*found)}")
-        rows.append(build_row(player, found, error, prev_map.get(player["name"])))
+            recent, _ = get_recent_placements(player["riot_id"])
+            recent_txt = " ".join(f"{p}위" for p in recent) if recent else "기록 없음"
+            print(f"   ✓ {format_short_rank(*found)} · 최근 10판 {recent_txt}")
+        rows.append(
+            build_row(player, found, error, prev_map.get(player["name"]), recent)
+        )
         time.sleep(1.5)
 
     save_history(history, rows)

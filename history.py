@@ -28,7 +28,10 @@ def save_history(history: list[dict], rows: list[dict]) -> None:
     HISTORY_FILE.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def build_row(player: dict, found: tuple | None, error: str | None, prev: dict | None) -> dict:
+def build_row(
+    player: dict, found: tuple | None, error: str | None, prev: dict | None,
+    recent: list | None = None,
+) -> dict:
     goal_total = parse_goal(player["goal"])
     if found:
         tier, div, lp = found
@@ -51,5 +54,6 @@ def build_row(player: dict, found: tuple | None, error: str | None, prev: dict |
         "목표점수": goal_total,
         "남은LP": remaining,
         "변화LP": change,
+        "최근10판": recent or [],
         "오류": error,
     }

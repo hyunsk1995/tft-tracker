@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -12,6 +13,9 @@ PUUID_CACHE_FILE = Path("puuid_cache.json")
 ASIA_BASE = "https://asia.api.riotgames.com"   # 계정(account) 라우팅
 KR_BASE = "https://kr.api.riotgames.com"       # 리그(league) 라우팅
 REQUEST_TIMEOUT = 15
+TFT_SOLO_QUEUE_ID = 1100    # RANKED_TFT (솔로)
+RECENT_MATCH_SCAN = 30      # 최근 경기 중 확인할 최대 경기 수
+MATCH_SLEEP = 0.8           # 경기 상세 조회 간 딜레이 (레이트 리밋 보호)
 
 
 def load_api_key() -> str | None:
@@ -113,3 +117,51 @@ def fetch_rank(riot_id: str) -> tuple[tuple[str, str | None, int] | None, str | 
     if entry is None:
         return ("UNRANKED", None, 0), None
     return (entry["tier"], entry["rank"], entry["leaguePoints"]), None
+
+
+def get_recent_placements(
+    riot_id: str, wanted: int = 10
+) -> tuple[list[int] | None, str | None]:
+    """최근 솔로 랭크 경기 등수를 최신순 최대 wanted개 돌려준다.
+
+    솔로 랭크 경기가 없으면 빈 리스트를 돌려준다.
+    """
+    if not API_KEY:
+        return None, "Riot API 키 없음 (RIOT_API_KEY 환경변수 또는 docs/riot.txt 설정)"
+
+    puuid, error = fetch_puuid(riot_id)
+    if error:
+        return None, error
+
+    ids_url = (
+        f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids"
+        f"?start=0&count={RECENT_MATCH_SCAN}"
+    )
+    status, match_ids = _get_json(ids_url)
+    if status != 200:
+        return None, f"경기 목록 조회 실패: {_api_error_message(status)}"
+
+    placements: list[int] = []
+    for match_id in match_ids or []:
+        detail_url = f"{ASIA_BASE}/tft/match/v1/matches/{match_id}"
+        status, match = _get_json(detail_url)
+        if status == 429:
+            time.sleep(4)   # 호출 한도 도달 시 한 번만 재시도
+            status, match = _get_json(detail_url)
+        if status != 200 or not match:
+            break
+
+        info = match.get("info", {})
+        if info.get("queue_id") != TFT_SOLO_QUEUE_ID:
+            continue    # 솔로 랭크 경기만 집계
+        for participant in info.get("participants", []):
+            if participant.get("puuid") == puuid:
+                placement = participant.get("placement")
+                if placement is not None:
+                    placements.append(placement)
+                break
+        if len(placements) >= wanted:
+            break
+        time.sleep(MATCH_SLEEP)
+
+    return placements, None

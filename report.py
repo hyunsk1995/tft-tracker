@@ -96,6 +96,22 @@ table.lb tr.pending td { color: var(--muted); }
 .done { color: var(--done); font-weight: 700; }
 .err td { color: var(--muted); font-style: italic; }
 
+tr.recent-row td {
+  border-top: none; padding-top: 0; padding-bottom: 10px;
+  text-align: left; white-space: normal; font-size: .8rem;
+}
+.recent-label { color: var(--muted); font-size: .72rem; margin-right: 6px; }
+.pl {
+  display: inline-block; min-width: 26px; margin: 1px 3px 1px 0;
+  padding: 1px 6px; border-radius: 6px;
+  font-size: .75rem; font-weight: 700; text-align: center; color: #fff;
+}
+.pl-1 { background: #f5c518; color: #201a00; }   /* 금 */
+.pl-2 { background: #c9ced6; color: #23272e; }   /* 은 */
+.pl-3 { background: #b0713a; }                   /* 동 */
+.pl-4 { background: #4a90d9; }                   /* 4위 */
+.pl-low { background: #6b7280; }                 /* 5~8위 */
+
 footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
 
 @media (max-width: 820px) {
@@ -204,6 +220,17 @@ def _change_html(chg: int) -> str:
     return f'<span class="{cls}">{chg:+d} LP</span>'
 
 
+def _recent_html(recent: list) -> str:
+    """최근 10판 등수 배지. 1~4위는 금/은/동/파랑, 5~8위는 회색."""
+    if not recent:
+        return '<span class="recent-label">최근 10판</span>기록 없음'
+    badges = "".join(
+        f'<span class="pl pl-{"low" if p > 4 else p}">{esc(p)}위</span>'
+        for p in recent
+    )
+    return f'<span class="recent-label">최근 10판</span>{badges}'
+
+
 def _player_row(r: dict, icons: dict[str, str]) -> str:
     name_cell = f'{esc(r["이름"])}<br><span class="nick">{esc(r["닉네임"])}</span>'
 
@@ -224,6 +251,7 @@ def _player_row(r: dict, icons: dict[str, str]) -> str:
 
     rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(_rank_text(r["현재랭크"]))
     goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(_goal_text(r["목표"]))
+    recent_cell = _recent_html(r.get("최근10판") or [])
 
     return (
         f'<tr><td class="name">{name_cell}</td>'
@@ -231,6 +259,7 @@ def _player_row(r: dict, icons: dict[str, str]) -> str:
         f'<td>{_change_html(chg)}</td>'
         f'<td>{goal_cell}</td>'
         f'<td>{rem_html}</td></tr>'
+        f'<tr class="recent-row"><td colspan="5">{recent_cell}</td></tr>'
     )
 
 
@@ -332,7 +361,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 <div class="main">{main_html}</div>
 <aside class="side">{side_html}</aside>
 </div>
-<footer>데이터 출처: lolchess.gg · 자동 생성</footer>
+<footer>데이터 출처: Riot Games API · 자동 생성</footer>
 </div>
 </body>
 </html>"""
