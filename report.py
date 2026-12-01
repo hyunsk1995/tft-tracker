@@ -377,7 +377,10 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 
 
 def publish_to_pages() -> None:
-    paths = [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE]
+    paths = [p for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE] if p.exists()]
+    if not paths:
+        print("발행할 파일 없음")
+        return
     path_args = [str(path) for path in paths]
     subprocess.run(["git", "add", "--", *path_args], check=True)
     # returncode 0 = 스테이징된 변경 없음
