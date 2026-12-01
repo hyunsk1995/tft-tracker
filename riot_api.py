@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -10,12 +11,15 @@ from urllib.request import Request, urlopen
 
 KEY_FILE = Path("docs/riot.txt")
 PUUID_CACHE_FILE = Path("puuid_cache.json")
+MATCH_CACHE_FILE = Path("match_cache.json")
 ASIA_BASE = "https://asia.api.riotgames.com"   # 계정(account) 라우팅
 KR_BASE = "https://kr.api.riotgames.com"       # 리그(league) 라우팅
 REQUEST_TIMEOUT = 15
 TFT_SOLO_QUEUE_ID = 1100    # RANKED_TFT (솔로)
-RECENT_MATCH_SCAN = 30      # 최근 경기 중 확인할 최대 경기 수
-MATCH_SLEEP = 0.8           # 경기 상세 조회 간 딜레이 (레이트 리밋 보호)
+MATCH_SLEEP = 1.3           # 경기 상세 조회 간 딜레이 (레이트 리밋 보호)
+PAGE_SIZE = 100             # 경기 목록 페이지 크기
+MAX_DETAIL_FETCHES = 80     # 실행 1회당 새로 조회할 경기 상세 한도 (캐시 제외)
+MAX_SCAN_GAMES = 500        # 1회 실행에서 훑을 최대 경기 수
 
 
 def load_api_key() -> str | None:
@@ -72,6 +76,23 @@ def _save_puuid_cache(cache: dict) -> None:
     )
 
 
+def _load_match_cache() -> dict:
+    """{puuid: {set, placements: {match_id: 등수(0=비솔로)}, solo_ids, season_done}}"""
+    if MATCH_CACHE_FILE.exists():
+        try:
+            return json.loads(MATCH_CACHE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _save_match_cache(cache: dict) -> None:
+    cache["_updated"] = datetime.now().isoformat(timespec="seconds")
+    MATCH_CACHE_FILE.write_text(
+        json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
     """Riot ID(#태그 포함)로 PUUID를 조회한다. 결과는 파일에 캐싱."""
     cache = _load_puuid_cache()
@@ -122,9 +143,10 @@ def fetch_rank(riot_id: str) -> tuple[tuple[str, str | None, int] | None, str | 
 def get_recent_placements(
     riot_id: str, wanted: int = 10
 ) -> tuple[list[int] | None, str | None]:
-    """최근 솔로 랭크 경기 등수를 최신순 최대 wanted개 돌려준다.
+    """현 시즌 솔로 랭크 경기 등수를 최신순 최대 wanted개 돌려준다.
 
-    솔로 랭크 경기가 없으면 빈 리스트를 돌려준다.
+    경기 상세 결과는 match_cache.json에 캐싱해서 반복 호출 비용을 줄인다.
+    시즌이 바뀌면(set 번호) 캐시를 초기화한다.
     """
     if not API_KEY:
         return None, "Riot API 키 없음 (RIOT_API_KEY 환경변수 또는 docs/riot.txt 설정)"
@@ -133,35 +155,113 @@ def get_recent_placements(
     if error:
         return None, error
 
-    ids_url = (
-        f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids"
-        f"?start=0&count={RECENT_MATCH_SCAN}"
-    )
-    status, match_ids = _get_json(ids_url)
-    if status != 200:
-        return None, f"경기 목록 조회 실패: {_api_error_message(status)}"
+    cache = _load_match_cache()
+    entry = cache.get(puuid) if isinstance(cache.get(puuid), dict) else {}
+    placements_map: dict = entry.get("placements", {})     # match_id -> 등수(0=비솔로)
+    solo_ids: list = list(entry.get("solo_ids", []))       # 솔로 경기 id, 최신순
+    season_done = bool(entry.get("season_done"))
+    current_set = entry.get("set")
 
-    placements: list[int] = []
-    for match_id in match_ids or []:
-        detail_url = f"{ASIA_BASE}/tft/match/v1/matches/{match_id}"
-        status, match = _get_json(detail_url)
+    recent: list[int] = []            # 솔로 등수, 최신순
+    recent_ids: list = []             # recent에 들어간 경기 id
+    seen_ids: set = set()
+    details = 0
+    scanned = 0
+    start = 0
+    stop = False
+
+    while not stop:
+        # 시즌 끝까지 스캔해본 적 있으면 새 경기가 생길 첫 페이지만 다시 본다
+        if season_done and start > 0:
+            break
+        if details >= MAX_DETAIL_FETCHES or scanned >= MAX_SCAN_GAMES:
+            break
+
+        ids_url = (
+            f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids"
+            f"?start={start}&count={PAGE_SIZE}"
+        )
+        status, match_ids = _get_json(ids_url)
         if status == 429:
-            time.sleep(4)   # 호출 한도 도달 시 한 번만 재시도
-            status, match = _get_json(detail_url)
-        if status != 200 or not match:
+            time.sleep(5)
+            status, match_ids = _get_json(ids_url)
+        if status != 200 or not match_ids:
             break
 
-        info = match.get("info", {})
-        if info.get("queue_id") != TFT_SOLO_QUEUE_ID:
-            continue    # 솔로 랭크 경기만 집계
-        for participant in info.get("participants", []):
-            if participant.get("puuid") == puuid:
-                placement = participant.get("placement")
-                if placement is not None:
-                    placements.append(placement)
+        for match_id in match_ids:
+            placement = placements_map.get(match_id)
+            if placement is None:                      # 캐시에 없는 경기만 상세 조회
+                if details >= MAX_DETAIL_FETCHES:
+                    stop = True
+                    break
+                detail_url = f"{ASIA_BASE}/tft/match/v1/matches/{match_id}"
+                status, match = _get_json(detail_url)
+                if status == 429:
+                    time.sleep(5)
+                    status, match = _get_json(detail_url)
+                if status != 200 or not match:
+                    stop = True
+                    break
+                details += 1
+                time.sleep(MATCH_SLEEP)
+
+                info = match.get("info", {})
+                set_num = info.get("tft_set_number")
+                if details == 1 and start == 0 and current_set is not None and set_num != current_set:
+                    # 새 시즌이 시작됐다: 이전 시즌 캐시는 버린다
+                    placements_map = {}
+                    solo_ids = []
+                    season_done = False
+                    current_set = set_num
+                elif current_set is None:
+                    current_set = set_num
+                elif set_num != current_set:
+                    season_done = True                 # 시즌 경계 도달, 더 깊이 갈 필요 없음
+                    stop = True
+                    break
+                if info.get("queue_id") != TFT_SOLO_QUEUE_ID:
+                    placement = 0                      # 비솔로 기록
+                else:
+                    placement = next(
+                        (
+                            pt.get("placement")
+                            for pt in info.get("participants", [])
+                            if pt.get("puuid") == puuid
+                        ),
+                        0,
+                    )
+                placements_map[match_id] = placement
+
+            if isinstance(placement, int) and placement > 0:
+                if match_id not in recent_ids:         # 최신순 유지
+                    recent_ids.append(match_id)
+                    recent.append(placement)
+            if len(recent) >= wanted:
+                stop = True
                 break
-        if len(placements) >= wanted:
-            break
-        time.sleep(MATCH_SLEEP)
 
-    return placements, None
+        scanned += len(match_ids)
+        if stop or len(match_ids) < PAGE_SIZE:         # 마지막 페이지 = 시즌 전체 스캔 완료
+            season_done = True if len(match_ids) < PAGE_SIZE else season_done
+            break
+        start += PAGE_SIZE
+
+    # 조회 한도로 이번 실행에서 못 훑은 오래된 솔로 기록은 캐시에서 채운다
+    for mid in solo_ids:
+        if len(recent) >= wanted:
+            break
+        if mid in recent_ids:
+            continue
+        p = placements_map.get(mid, 0)
+        if isinstance(p, int) and p > 0:
+            recent_ids.append(mid)
+            recent.append(p)
+
+    cache[puuid] = {
+        "set": current_set,
+        "placements": placements_map,
+        "solo_ids": recent_ids + [m for m in solo_ids if m not in recent_ids],
+        "season_done": season_done,
+    }
+    _save_match_cache(cache)
+    return recent[:wanted], None

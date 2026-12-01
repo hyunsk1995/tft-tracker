@@ -111,6 +111,10 @@ tr.recent-row td {
 .pl-3 { background: #b0713a; }                   /* 동 */
 .pl-4 { background: #4a90d9; }                   /* 4위 */
 .pl-low { background: #6b7280; }                 /* 5~8위 */
+.pl-empty {
+  background: transparent; border: 1px solid var(--line);
+  color: var(--muted); font-weight: 400;
+}
 
 footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
 
@@ -221,14 +225,16 @@ def _change_html(chg: int) -> str:
 
 
 def _recent_html(recent: list) -> str:
-    """최근 10판 등수 배지. 1~4위는 금/은/동/파랑, 5~8위는 회색."""
-    if not recent:
-        return '<span class="recent-label">최근 10판</span>기록 없음'
-    badges = "".join(
-        f'<span class="pl pl-{"low" if p > 4 else p}">{esc(p)}위</span>'
-        for p in recent
-    )
-    return f'<span class="recent-label">최근 10판</span>{badges}'
+    """lolchess 스타일 고정 10칸. 왼쪽부터 최신순, 기록 없는 칸은 '-'.
+    1~4위는 금/은/동/파랑, 5~8위는 회색."""
+    boxes = []
+    for i in range(10):
+        p = recent[i] if i < len(recent) else None
+        if isinstance(p, int) and p > 0:
+            boxes.append(f'<span class="pl pl-{"low" if p > 4 else p}">{esc(p)}</span>')
+        else:
+            boxes.append('<span class="pl pl-empty">-</span>')
+    return f'<span class="recent-label">최근 10판</span>{"".join(boxes)}'
 
 
 def _player_row(r: dict, icons: dict[str, str]) -> str:
