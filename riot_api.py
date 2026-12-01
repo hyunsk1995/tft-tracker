@@ -122,10 +122,12 @@ def ensure_current_set() -> int | None:
             latest_set = set_num
 
     if latest_set is not None:
-        cache["_current_set"] = latest_set
+        # 새 시즌 시작 직후 감지가 늦을 수 있으므로, 기존 값보다 낮아지지는 않는다
+        keep = max(latest_set, cached) if isinstance(cached, int) else latest_set
+        cache["_current_set"] = keep
         cache["_current_set_date"] = today
         _save_match_cache(cache)
-        return latest_set
+        return keep
     return cached
 
 
