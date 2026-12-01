@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+from urllib.error import HTTPError
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
@@ -111,11 +112,19 @@ def send_to_discord(message: str) -> bool:
     request = urllib.request.Request(
         webhook,
         data=json.dumps({"content": message}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "tft-tracker-daily-notify (GitHub Actions)",
+        },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.status in (200, 204)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status in (200, 204)
+    except HTTPError as e:
+        body = e.read().decode("utf-8", "replace")[:500]
+        print(f"Discord 응답 오류: HTTP {e.code} {e.reason}\n{body}", file=sys.stderr)
+        return False
 
 
 def main() -> None:
