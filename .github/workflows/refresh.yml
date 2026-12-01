@@ -2,7 +2,7 @@ name: Refresh TFT data
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "47 * * * *"   # 테스트: 스케줄 재등록 확인 후 17로 되돌릴 예정
   workflow_dispatch:
 
 permissions:
