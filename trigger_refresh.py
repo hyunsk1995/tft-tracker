@@ -4,8 +4,9 @@ GitHub 스케줄러가 이 저장소에서 발화하지 않아 cron + workflow_d
 토큰은 git push에 쓰는 것과 동일한 github.com 자격증명(git credential store)을
 재사용하므로 별도 파일로 저장하지 않는다.
 
-cron 예시 (매시 17분):
+cron 예시:
   17 * * * * cd /home/hk416an/dev/tft-tracker && /usr/bin/python3 trigger_refresh.py >> /home/hk416an/tft-trigger-refresh.log 2>&1
+  2 0 * * * cd /home/hk416an/dev/tft-tracker && /usr/bin/python3 trigger_refresh.py notify.yml >> /home/hk416an/tft-trigger-refresh.log 2>&1
 """
 
 import json
@@ -55,14 +56,10 @@ def main() -> None:
         print("github.com 자격증명을 찾을 수 없습니다 (git credential store 확인)")
         sys.exit(1)
 
+    workflow = sys.argv[1] if len(sys.argv) > 1 else "refresh.yml"
     now = datetime.now(KST)
-    status = dispatch("refresh.yml", token)
-    print(f"{now:%Y-%m-%d %H:%M:%S KST} refresh.yml dispatch -> HTTP {status}")
-
-    # 자정 시간대에는 Discord 데일리 알림 워크플로도 함께 트리거한다
-    if now.hour == 0:
-        status = dispatch("notify.yml", token)
-        print(f"{now:%Y-%m-%d %H:%M:%S KST} notify.yml dispatch -> HTTP {status}")
+    status = dispatch(workflow, token)
+    print(f"{now:%Y-%m-%d %H:%M:%S KST} {workflow} dispatch -> HTTP {status}")
 
 
 if __name__ == "__main__":
