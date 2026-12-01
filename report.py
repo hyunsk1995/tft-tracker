@@ -16,6 +16,7 @@ from config import (
     TAUNT_TIE,
     TIE_THRESHOLD,
 )
+from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
 from tiers import APEX, GOAL_RE, SHORT_TO_TIER
 
 TEAMS = ["A팀", "B팀"]
@@ -377,7 +378,11 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 
 
 def publish_to_pages() -> None:
-    paths = [p for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE] if p.exists()]
+    paths = [
+        p
+        for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE, MATCH_CACHE_FILE, PUUID_CACHE_FILE]
+        if p.exists()
+    ]
     if not paths:
         print("발행할 파일 없음")
         return
