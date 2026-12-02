@@ -113,6 +113,7 @@ section.trend polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .trend-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 16px 2px; }
 .legend-item { display: flex; align-items: center; font-size: .78rem; color: var(--text); }
 .legend-item .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+.eta { margin-left: 12px; color: var(--muted); }
 
 tr.recent-row td {
   border-top: none; padding-top: 0; padding-bottom: 10px;
@@ -242,7 +243,7 @@ def _change_html(chg: int) -> str:
     return f'<span class="{cls}">{chg:+d} LP</span>'
 
 
-def _recent_html(recent: list) -> str:
+def _recent_html(recent: list, eta: str = "") -> str:
     """lolchess 스타일 고정 10칸. 왼쪽부터 최신순, 기록 없는 칸은 '-'.
     1~4위는 금/은/동/파랑, 5~8위는 회색."""
     boxes = []
@@ -252,7 +253,56 @@ def _recent_html(recent: list) -> str:
             boxes.append(f'<span class="pl pl-{"low" if p > 4 else p}">{esc(p)}</span>')
         else:
             boxes.append('<span class="pl pl-empty">-</span>')
-    return f'<span class="recent-label">최근 10판</span>{"".join(boxes)}'
+    eta_html = f'<span class="eta">{esc(eta)}</span>' if eta else ""
+    return f'<span class="recent-label">최근 10판</span>{"".join(boxes)}{eta_html}'
+
+
+def _fmt_eta(hours: float) -> str:
+    h = int(round(hours))
+    if h < 1:
+        return "1시간 이내"
+    d, hh = divmod(h, 24)
+    return f"{d}일 {hh}시간" if d else f"{hh}시간"
+
+
+def _compute_etas(history: list[dict], rows: list[dict], window_hours: int = 24) -> dict[str, str]:
+    """최근 window_hours 동안의 누적점수 상승 속도로 목표 달성 예상 문구를 만든다.
+
+    속도가 0 이하이거나 데이터가 부족한 플레이어는 건너뛴다.
+    """
+    if len(history) < 2:
+        return {}
+    try:
+        latest_ts = datetime.fromisoformat(history[-1]["timestamp"])
+    except (KeyError, ValueError):
+        return {}
+    cutoff = latest_ts - timedelta(hours=window_hours)
+    window = [h for h in history if datetime.fromisoformat(h["timestamp"]) >= cutoff]
+    if len(window) < 2:
+        return {}
+
+    etas: dict[str, str] = {}
+    for r in rows:
+        name, rem = r["이름"], r.get("남은LP")
+        if r.get("오류") or rem is None or rem <= 0:
+            continue
+        pts = [
+            (h["timestamp"], p["누적점수"])
+            for h in window
+            for p in h["players"]
+            if p["이름"] == name and p.get("누적점수") is not None and not p.get("오류")
+        ]
+        if len(pts) < 2:
+            continue
+        hours = (datetime.fromisoformat(pts[-1][0]) - datetime.fromisoformat(pts[0][0])).total_seconds() / 3600
+        if hours <= 0:
+            continue
+        rate = (pts[-1][1] - pts[0][1]) / hours
+        if rate <= 0:
+            continue
+        rate_txt = f"{rate:.0f}" if rate >= 10 else f"{rate:.1f}"
+        etas[name] = f"⏱ 예상 {_fmt_eta(rem / rate)} · 시속 {rate_txt} LP"
+    return etas
 
 
 def _trend_svg(history: list[dict]) -> str:
@@ -337,7 +387,7 @@ def _trend_section(history: list[dict]) -> str:
     )
 
 
-def _player_row(r: dict, icons: dict[str, str]) -> str:
+def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     name_cell = f'{esc(r["이름"])}<br><span class="nick">{esc(r["닉네임"])}</span>'
 
     if r["오류"]:
@@ -357,7 +407,7 @@ def _player_row(r: dict, icons: dict[str, str]) -> str:
 
     rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(_rank_text(r["현재랭크"]))
     goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(_goal_text(r["목표"]))
-    recent_cell = _recent_html(r.get("최근10판") or [])
+    recent_cell = _recent_html(r.get("최근10판") or [], etas.get(r["이름"], ""))
 
     return (
         f'<tr><td class="name">{name_cell}</td>'
@@ -369,8 +419,8 @@ def _player_row(r: dict, icons: dict[str, str]) -> str:
     )
 
 
-def _team_section(team: str, s: dict, icons: dict[str, str]) -> str:
-    body = "".join(_player_row(r, icons) for r in s["rows"])
+def _team_section(team: str, s: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
+    body = "".join(_player_row(r, icons, etas) for r in s["rows"])
     title = f"{esc(team)} · 남은 합 {s['rem']} LP"
     return (
         f'<section class="team"><h2>{title}</h2>'
@@ -439,14 +489,16 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     icons = _sync_icons()
     stats = {t: _team_stats(rows, t) for t in TEAMS}
     a, b = stats["A팀"], stats["B팀"]
-    trend = _trend_section(load_history())
+    hist = load_history()
+    trend = _trend_section(hist)
+    etas = _compute_etas(hist, rows)
 
     summary = (
         f'<div class="summary">{_team_box("A팀", a)}'
         f'<div class="vs">VS</div>{_team_box("B팀", b)}</div>'
     )
     verdict = f'<div class="verdict">{_verdict(a["rem"], b["rem"])}</div>'
-    sections = "".join(_team_section(t, stats[t], icons) for t in TEAMS)
+    sections = "".join(_team_section(t, stats[t], icons, etas) for t in TEAMS)
     main_html = f"{summary}{verdict}{trend}{sections}"
     side_html = _leaderboard(rows, achievements)
 
