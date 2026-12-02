@@ -41,4 +41,5 @@ jobs:
         run: python main.py
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           TZ: "Asia/Seoul"

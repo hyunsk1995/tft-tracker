@@ -6,6 +6,8 @@ import pandas as pd
 
 from achievements import update_achievements
 from config import LATEST_CSV, PLAYERS
+from discord_notify import send_to_discord
+from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 from riot_api import get_recent_placements
 from report import build_html, publish_to_pages
@@ -35,6 +37,7 @@ def main() -> None:
         )
         time.sleep(1.5)
 
+    prev_rows = history[-1]["players"] if history else []
     save_history(history, rows)
     pd.DataFrame(rows).to_csv(LATEST_CSV, index=False, encoding="utf-8-sig")
 
@@ -44,6 +47,20 @@ def main() -> None:
         publish_to_pages()
     except subprocess.CalledProcessError as e:
         print(f"웹페이지 업로드 실패: {e}")
+
+    events = detect_events(rows, prev_rows)
+    if events:
+        message = "⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
+        import os
+
+        if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+            try:
+                send_to_discord(message)
+                print("Discord 이벤트 알림 전송 완료")
+            except Exception as e:
+                print(f"⚠ Discord 이벤트 전송 실패: {e}")
+        else:
+            print(message)
 
     print(f"저장 완료: {LATEST_CSV}, docs/index.html")
 
