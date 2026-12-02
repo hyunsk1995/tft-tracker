@@ -3,7 +3,7 @@ import random
 import re
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import (
@@ -17,9 +17,15 @@ from config import (
     TIE_THRESHOLD,
 )
 from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
+from history import load_history
 from tiers import APEX, GOAL_RE, SHORT_TO_TIER
 
 TEAMS = ["A팀", "B팀"]
+
+TREND_COLORS = [
+    "#4f8ef7", "#f75f5f", "#59c96f", "#f7b34f",
+    "#b45ff7", "#4fd7f7", "#f74fb4", "#a8c74f",
+]
 
 ICON_SRC = Path("tier_icons")
 ICON_DST = PAGES_DIR / "tier_icons"
@@ -96,6 +102,17 @@ table.lb tr.pending td { color: var(--muted); }
 .flat { color: var(--muted); }
 .done { color: var(--done); font-weight: 700; }
 .err td { color: var(--muted); font-style: italic; }
+
+section.trend { background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 8px 0 12px; margin-bottom: 20px; }
+section.trend h2 { margin: 8px 16px 4px; font-size: 1.05rem; }
+section.trend svg { width: 100%; height: auto; display: block; }
+section.trend text { fill: var(--muted); font-size: 12px; font-family: inherit; }
+section.trend .grid { stroke: var(--line); stroke-width: 1; }
+section.trend polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 16px 2px; }
+.legend-item { display: flex; align-items: center; font-size: .78rem; color: var(--text); }
+.legend-item .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
 
 tr.recent-row td {
   border-top: none; padding-top: 0; padding-bottom: 10px;
@@ -238,6 +255,88 @@ def _recent_html(recent: list) -> str:
     return f'<span class="recent-label">최근 10판</span>{"".join(boxes)}'
 
 
+def _trend_svg(history: list[dict]) -> str:
+    """시간별 누적점수를 플레이어별 라인 차트(인라인 SVG)로 그린다.
+
+    기록이 2회 미만이거나 데이터가 없으면 빈 문자열을 돌려준다.
+    """
+    records = [h for h in history if h.get("players")]
+    if len(records) < 2:
+        return ""
+
+    series: dict[str, list[tuple[int, int]]] = {}
+    ys: list[int] = []
+    for xi, h in enumerate(records):
+        for p in h["players"]:
+            v = p.get("누적점수")
+            if v is None or p.get("오류"):
+                continue
+            series.setdefault(p["이름"], []).append((xi, v))
+            ys.append(v)
+    if not ys or not series:
+        return ""
+
+    W, H = 1040, 300
+    PL, PR, PT, PB = 74, 16, 14, 30
+    ymin, ymax = min(ys), max(ys)
+    if ymin == ymax:
+        ymin, ymax = ymin - 50, ymax + 50
+    pad = (ymax - ymin) * 0.08
+    ymin, ymax = ymin - pad, ymax + pad
+    xmax = max(len(records) - 1, 1)
+
+    def X(x: float) -> float:
+        return PL + (W - PL - PR) * x / xmax
+
+    def Y(v: float) -> float:
+        return PT + (H - PT - PB) * (1 - (v - ymin) / (ymax - ymin))
+
+    parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="누적 LP 추이">']
+    grid_n = 4
+    for i in range(grid_n + 1):
+        v = ymin + (ymax - ymin) * i / grid_n
+        y = Y(v)
+        parts.append(f'<line class="grid" x1="{PL}" y1="{y:.1f}" x2="{W - PR}" y2="{y:.1f}"/>')
+        parts.append(f'<text x="{PL - 8}" y="{y + 4:.1f}" text-anchor="end">{v:,.0f}</text>')
+
+    def tlabel(ts: str) -> str:
+        return datetime.fromisoformat(ts).strftime("%m-%d %H시")
+
+    for xi, ts in ((0, records[0]["timestamp"]), (xmax, records[-1]["timestamp"])):
+        parts.append(f'<text x="{X(xi):.1f}" y="{H - 8}" text-anchor="middle">{tlabel(ts)}</text>')
+
+    for i, (name, pts) in enumerate(sorted(series.items(), key=lambda kv: kv[1][-1][1])):
+        color = TREND_COLORS[i % len(TREND_COLORS)]
+        points = " ".join(f"{X(x):.1f},{Y(v):.1f}" for x, v in pts)
+        lx, lv = pts[-1]
+        parts.append(f'<polyline points="{points}" stroke="{color}"/>')
+        parts.append(f'<circle cx="{X(lx):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _trend_section(history: list[dict]) -> str:
+    svg = _trend_svg(history)
+    if not svg:
+        return ""
+    last = sorted(
+        (
+            (p["이름"], p["누적점수"])
+            for p in history[-1]["players"]
+            if p.get("누적점수") is not None
+        ),
+        key=lambda kv: kv[1],
+    )
+    legend = "".join(
+        f'<span class="legend-item"><span class="dot" style="background:{color}"></span>{esc(name)}</span>'
+        for (name, _), color in zip(last, TREND_COLORS)
+    )
+    return (
+        f'<section class="trend"><h2>📈 누적 LP 추이 (시간별)</h2>'
+        f'<div class="trend-legend">{legend}</div>{svg}</section>'
+    )
+
+
 def _player_row(r: dict, icons: dict[str, str]) -> str:
     name_cell = f'{esc(r["이름"])}<br><span class="nick">{esc(r["닉네임"])}</span>'
 
@@ -340,6 +439,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     icons = _sync_icons()
     stats = {t: _team_stats(rows, t) for t in TEAMS}
     a, b = stats["A팀"], stats["B팀"]
+    trend = _trend_section(load_history())
 
     summary = (
         f'<div class="summary">{_team_box("A팀", a)}'
@@ -347,7 +447,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     )
     verdict = f'<div class="verdict">{_verdict(a["rem"], b["rem"])}</div>'
     sections = "".join(_team_section(t, stats[t], icons) for t in TEAMS)
-    main_html = f"{summary}{verdict}{sections}"
+    main_html = f"{summary}{verdict}{trend}{sections}"
     side_html = _leaderboard(rows, achievements)
 
     page = f"""<!doctype html>
