@@ -21,7 +21,7 @@
     ],
     "season_done": true
   },
-  "_updated": "2026-12-03T23:18:19",
+  "_updated": "2026-12-04T00:18:20",
   "53ayg8_lm0mj-OVF9GhHVTvSNqVgM661zs0UGGzfNbdfNslaQanZBeqt5FvZhImF-cvSFK3rqm5cqQ": {
     "set": 19,
     "placements": {
@@ -85,9 +85,11 @@
       "KR_8482940392": 5,
       "KR_8483025136": 2,
       "KR_8483887504": 4,
-      "KR_8483961525": 3
+      "KR_8483961525": 3,
+      "KR_8484220675": 5
     },
     "solo_ids": [
+      "KR_8484220675",
       "KR_8483961525",
       "KR_8483887504",
       "KR_8483025136",
