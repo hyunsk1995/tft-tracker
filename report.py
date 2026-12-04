@@ -19,7 +19,6 @@ from config import (
 )
 from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
 from history import load_history
-from tiers import APEX, GOAL_RE, SHORT_TO_TIER
 
 TEAMS = ["A팀", "B팀"]
 
