@@ -86,7 +86,7 @@ def build_message(rows: list[dict]) -> str:
         lines.append(f"**{team}**")
         for r in (r for r in rows if r["팀"] == team):
             recent = r["최근10판"]
-            recent_txt = " ".join(str(p) for p in recent[-5:]) if recent else "-"
+            recent_txt = " ".join(str(p) for p in recent[:5]) if recent else "-"
             if r.get("오류"):
                 lines.append(f"• {r['이름']} — 조회 실패 ({r['오류']})")
             elif r["남은LP"] == 0:
