@@ -111,8 +111,18 @@ section.trend text { fill: var(--muted); font-size: 12px; font-family: inherit; 
 section.trend .grid { stroke: var(--line); stroke-width: 1; }
 section.trend polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .trend-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 16px 2px; }
-.legend-item { display: flex; align-items: center; font-size: .78rem; color: var(--text); }
+.legend-item {
+  display: flex; align-items: center; font: inherit; font-size: .78rem;
+  color: var(--text); background: none; cursor: pointer;
+  border: 1px solid transparent; border-radius: 999px; padding: 2px 8px;
+}
+.legend-item:hover { border-color: var(--line); }
+.legend-item.active { border-color: currentColor; font-weight: 700; }
 .legend-item .dot { width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+section.trend g.series { transition: opacity .2s; }
+section.trend.focus g.series { opacity: .15; }
+section.trend.focus g.series.active { opacity: 1; }
+.trend-hint { color: var(--muted); font-size: .75rem; padding: 0 16px; margin: 2px 0 0; }
 .eta { margin-left: 12px; color: var(--muted); }
 
 tr.recent-row td {
@@ -144,6 +154,30 @@ footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 
   th, td { padding: 8px 6px; font-size: .85rem; }
   .icon { width: 18px; height: 18px; }
 }
+"""
+
+TREND_SCRIPT = """
+<script>
+(function () {
+  var section = document.querySelector('section.trend');
+  if (!section) return;
+  var buttons = section.querySelectorAll('.legend-item');
+  var groups = section.querySelectorAll('g.series');
+
+  function setFocus(name) {
+    var current = section.dataset.focus || '';
+    var next = (name && name !== current) ? name : '';
+    section.dataset.focus = next;
+    section.classList.toggle('focus', next !== '');
+    buttons.forEach(function (b) { b.classList.toggle('active', b.dataset.name === next); });
+    groups.forEach(function (g) { g.classList.toggle('active', g.dataset.name === next); });
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { setFocus(b.dataset.name); });
+  });
+})();
+</script>
 """
 
 
@@ -403,8 +437,12 @@ def _trend_svg(history: list[dict]) -> str:
         color = TREND_COLORS[i % len(TREND_COLORS)]
         points = " ".join(f"{X(t):.1f},{Y(v):.1f}" for t, v in pts)
         lt, lv = pts[-1]
-        parts.append(f'<polyline points="{points}" stroke="{color}"/>')
-        parts.append(f'<circle cx="{X(lt):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>')
+        parts.append(
+            f'<g class="series" data-name="{esc(name)}">'
+            f'<polyline points="{points}" stroke="{color}"/>'
+            f'<circle cx="{X(lt):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>'
+            f'</g>'
+        )
 
     parts.append("</svg>")
     return "".join(parts)
@@ -423,12 +461,14 @@ def _trend_section(history: list[dict]) -> str:
         key=lambda kv: kv[1],
     )
     legend = "".join(
-        f'<span class="legend-item"><span class="dot" style="background:{color}"></span>{esc(name)}</span>'
+        f'<button type="button" class="legend-item" data-name="{esc(name)}">'
+        f'<span class="dot" style="background:{color}"></span>{esc(name)}</button>'
         for (name, _), color in zip(last, TREND_COLORS)
     )
     return (
         f'<section class="trend"><h2>📈 누적 LP 추이 (시간별)</h2>'
-        f'<div class="trend-legend">{legend}</div>{svg}</section>'
+        f'<div class="trend-legend">{legend}</div>'
+        f'{svg}</section>'
     )
 
 
@@ -572,6 +612,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 </div>
 <footer>데이터 출처: Riot Games API · 자동 생성</footer>
 </div>
+{TREND_SCRIPT}
 </body>
 </html>"""
 
