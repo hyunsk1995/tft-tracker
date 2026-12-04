@@ -34,6 +34,8 @@ def load_api_key() -> str | None:
 
 API_KEY = load_api_key()
 
+_session_puuids: dict[str, str] = {}   # 프로세스 동안 1회만 조회 (계정 API 절약)
+
 
 def _get_json(url: str) -> tuple[int, dict | list | None]:
     request = Request(
@@ -132,11 +134,15 @@ def ensure_current_set() -> int | None:
 
 
 def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
-    """Riot ID(#태그 포함)로 PUUID를 조회한다. 결과는 파일에 캐싱."""
-    cache = _load_puuid_cache()
-    if riot_id in cache:
-        return cache[riot_id], None
+    """Riot ID(#태그 포함)로 PUUID를 조회한다.
 
+    매 실행마다 계정 API로 새로 조회한다(닉네임 변경/재할당 대응).
+    실행 중에는 메모리에 캐싱하고, API 실패 시 기존 파일 캐시로 폴백한다.
+    """
+    if riot_id in _session_puuids:
+        return _session_puuids[riot_id], None
+
+    cache = _load_puuid_cache()
     if "#" not in riot_id:
         return None, f"라이엇 ID 형식 오류: {riot_id!r} (예: '닉네임#KR1')"
     game, tag = riot_id.rsplit("#", 1)
@@ -145,12 +151,19 @@ def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
         f"{quote(game.strip())}/{quote(tag.strip())}"
     )
     status, body = _get_json(url)
+    if status == 429:
+        time.sleep(5)
+        status, body = _get_json(url)
     if status != 200:
+        if cache.get(riot_id):
+            return cache[riot_id], None
         return None, f"계정 조회 실패: {_api_error_message(status)}"
 
     puuid = body["puuid"]
-    cache[riot_id] = puuid
-    _save_puuid_cache(cache)
+    _session_puuids[riot_id] = puuid
+    if cache.get(riot_id) != puuid:
+        cache[riot_id] = puuid
+        _save_puuid_cache(cache)
     return puuid, None
 
 
