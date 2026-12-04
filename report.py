@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
+from tiers import APEX, DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT
 
 from config import (
     ACHIEVE_FILE,
@@ -305,62 +306,107 @@ def _compute_etas(history: list[dict], rows: list[dict], window_hours: int = 24)
     return etas
 
 
-def _trend_svg(history: list[dict]) -> str:
-    """시간별 누적점수를 플레이어별 라인 차트(인라인 SVG)로 그린다.
+TIER_ORDER = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER"]
+TIER_LINE_COLORS = {
+    "IRON": "#8c8c8c", "BRONZE": "#b07445", "SILVER": "#aab4bf", "GOLD": "#e0b23a",
+    "PLATINUM": "#3fb8a6", "EMERALD": "#2fbf71", "DIAMOND": "#5b8def", "MASTER": "#b058e6",
+}
+TIER_LABEL_KO = {
+    "IRON": "아이언", "BRONZE": "브론즈", "SILVER": "실버", "GOLD": "골드",
+    "PLATINUM": "플래티넘", "EMERALD": "에메랄드", "DIAMOND": "다이아몬드", "MASTER": "마스터",
+}
 
-    기록이 2회 미만이거나 데이터가 없으면 빈 문자열을 돌려준다.
-    """
+
+def _division_ticks(ymin: float, ymax: float) -> list[tuple[float, str]]:
+    """디비전 눈금 (점수, 'B4' 같은 라벨). 마스터 이상은 'M' 한 칸."""
+    ticks = []
+    for tier in TIER_ORDER:
+        base = TIER_BASE[tier]
+        if tier == "MASTER":
+            ticks.append((base, "M"))
+            continue
+        for d in ("4", "3", "2", "1"):
+            ticks.append((base + DIV_OFFSET[d], f"{TIER_SHORT[tier]}{d}"))
+    return [(s, lbl) for s, lbl in ticks if ymin <= s <= ymax]
+
+
+def _trend_svg(history: list[dict]) -> str:
+    """x축은 실행 시각, y축은 디비전 눈금. 티어 기준선은 티어 색 점선으로 그린다."""
     records = [h for h in history if h.get("players")]
     if len(records) < 2:
         return ""
 
-    series: dict[str, list[tuple[int, int]]] = {}
-    ys: list[int] = []
-    for xi, h in enumerate(records):
+    series: dict[str, list[tuple[datetime, int]]] = {}
+    for h in records:
+        t = datetime.fromisoformat(h["timestamp"])
         for p in h["players"]:
             v = p.get("누적점수")
             if v is None or p.get("오류"):
                 continue
-            series.setdefault(p["이름"], []).append((xi, v))
-            ys.append(v)
-    if not ys or not series:
+            series.setdefault(p["이름"], []).append((t, v))
+    if not series:
         return ""
 
-    W, H = 1040, 300
-    PL, PR, PT, PB = 74, 16, 14, 30
-    ymin, ymax = min(ys), max(ys)
-    if ymin == ymax:
-        ymin, ymax = ymin - 50, ymax + 50
-    pad = (ymax - ymin) * 0.08
-    ymin, ymax = ymin - pad, ymax + pad
-    xmax = max(len(records) - 1, 1)
+    all_pts = [pt for pts in series.values() for pt in pts]
+    tmin = min(t for t, _ in all_pts)
+    tmax = max(t for t, _ in all_pts)
+    if tmin == tmax:
+        tmax = tmin + timedelta(hours=1)
+    span = (tmax - tmin).total_seconds()
 
-    def X(x: float) -> float:
-        return PL + (W - PL - PR) * x / xmax
+    ys = [v for _, v in all_pts]
+    ymin, ymax = min(ys), max(ys)
+    pad = max((ymax - ymin) * 0.08, 30)
+    ymin, ymax = ymin - pad, ymax + pad
+
+    W, H = 1040, 320
+    PL, PR, PT, PB = 64, 96, 14, 30
+
+    def X(t: datetime) -> float:
+        return PL + (W - PL - PR) * (t - tmin).total_seconds() / span
 
     def Y(v: float) -> float:
         return PT + (H - PT - PB) * (1 - (v - ymin) / (ymax - ymin))
 
-    parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="누적 LP 추이">']
-    grid_n = 4
-    for i in range(grid_n + 1):
-        v = ymin + (ymax - ymin) * i / grid_n
-        y = Y(v)
+    parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="티어별 누적 LP 추이">']
+
+    # 디비전 눈금 (B4, B3, ...)
+    for s, lbl in _division_ticks(ymin, ymax):
+        y = Y(s)
         parts.append(f'<line class="grid" x1="{PL}" y1="{y:.1f}" x2="{W - PR}" y2="{y:.1f}"/>')
-        parts.append(f'<text x="{PL - 8}" y="{y + 4:.1f}" text-anchor="end">{v:,.0f}</text>')
+        parts.append(f'<text x="{PL - 8}" y="{y + 4:.1f}" text-anchor="end">{lbl}</text>')
 
-    def tlabel(ts: str) -> str:
-        return datetime.fromisoformat(ts).strftime("%m-%d %H시")
+    # 티어 기준선 (색 점선 + 오른쪽 끝에 티어 이름)
+    for tier in TIER_ORDER:
+        base = TIER_BASE[tier]
+        if not (ymin <= base <= ymax):
+            continue
+        y = Y(base)
+        color = TIER_LINE_COLORS[tier]
+        parts.append(
+            f'<line x1="{PL}" y1="{y:.1f}" x2="{W - PR}" y2="{y:.1f}" '
+            f'stroke="{color}" stroke-width="1.2" stroke-dasharray="6 4" opacity=".85"/>'
+        )
+        parts.append(
+            f'<text x="{W - PR + 6}" y="{y + 4:.1f}" text-anchor="start" '
+            f'style="fill:{color};font-weight:700">{TIER_LABEL_KO[tier]}</text>'
+        )
 
-    for xi, ts in ((0, records[0]["timestamp"]), (xmax, records[-1]["timestamp"])):
-        parts.append(f'<text x="{X(xi):.1f}" y="{H - 8}" text-anchor="middle">{tlabel(ts)}</text>')
+    # x축: 실행 시각 5등분
+    for i in range(5):
+        t = tmin + (tmax - tmin) * i / 4
+        parts.append(
+            f'<text x="{X(t):.1f}" y="{H - 8}" text-anchor="middle">{t:%m-%d %H시}</text>'
+        )
 
+    # 플레이어별 라인 (마지막 값 낮은 순으로 색 배정, 범례와 같은 순서)
     for i, (name, pts) in enumerate(sorted(series.items(), key=lambda kv: kv[1][-1][1])):
         color = TREND_COLORS[i % len(TREND_COLORS)]
-        points = " ".join(f"{X(x):.1f},{Y(v):.1f}" for x, v in pts)
-        lx, lv = pts[-1]
+        points = " ".join(f"{X(t):.1f},{Y(v):.1f}" for t, v in pts)
+        lt, lv = pts[-1]
         parts.append(f'<polyline points="{points}" stroke="{color}"/>')
-        parts.append(f'<circle cx="{X(lx):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>')
+        parts.append(f'<circle cx="{X(lt):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>')
+
     parts.append("</svg>")
     return "".join(parts)
 
