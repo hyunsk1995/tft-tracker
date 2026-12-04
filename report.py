@@ -5,7 +5,6 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
-from tiers import APEX, DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT
 
 from config import (
     ACHIEVE_FILE,
@@ -17,8 +16,9 @@ from config import (
     TAUNT_TIE,
     TIE_THRESHOLD,
 )
-from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
 from history import load_history
+from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
+from tiers import APEX, DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT
 
 TEAMS = ["A팀", "B팀"]
 
@@ -254,7 +254,7 @@ def _recent_html(recent: list, eta: str = "") -> str:
         else:
             boxes.append('<span class="pl pl-empty">-</span>')
     eta_html = f'<span class="eta">{esc(eta)}</span>' if eta else ""
-    return f'<span class="recent-label">최근 10판</span>{"".join(boxes)}{eta_html}'
+    return f'<span class="recent-label">최근 10</span>{"".join(boxes)}{eta_html}'
 
 
 def _fmt_eta(hours: float) -> str:
@@ -438,7 +438,7 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     if r["오류"]:
         return (
             f'<tr class="err"><td class="name">{name_cell}</td>'
-            f'<td colspan="4">조회 실패 · {esc(r["오류"])}</td></tr>'
+            f'<td colspan="5">조회 실패 · {esc(r["오류"])}</td></tr>'
         )
 
     chg = 0 if r["변화LP"] is None else r["변화LP"]
@@ -450,6 +450,9 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     else:
         rem_html = f"{rem} LP"
 
+    games = r.get("판수")
+    games_html = "-" if games is None else f"{games}"
+
     rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(_rank_text(r["현재랭크"]))
     goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(_goal_text(r["목표"]))
     recent_cell = _recent_html(r.get("최근10판") or [], etas.get(r["이름"], ""))
@@ -457,10 +460,11 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     return (
         f'<tr><td class="name">{name_cell}</td>'
         f'<td>{rank_cell}</td>'
+        f'<td>{games_html}</td>'
         f'<td>{_change_html(chg)}</td>'
         f'<td>{goal_cell}</td>'
         f'<td>{rem_html}</td></tr>'
-        f'<tr class="recent-row"><td colspan="5">{recent_cell}</td></tr>'
+        f'<tr class="recent-row"><td colspan="6">{recent_cell}</td></tr>'
     )
 
 
@@ -469,8 +473,8 @@ def _team_section(team: str, s: dict, icons: dict[str, str], etas: dict[str, str
     title = f"{esc(team)} · 남은 합 {s['rem']} LP"
     return (
         f'<section class="team"><h2>{title}</h2>'
-        f'<table><tr><th>이름</th><th>랭크</th><th>변화</th><th>목표</th>'
-        f'<th>남은 LP</th></tr>{body}</table></section>'
+        f'<table><tr><th>이름</th><th>랭크</th><th>게임 수</th><th>변화</th>'
+        f'<th>목표</th><th>남은 LP</th></tr>{body}</table></section>'
     )
 
 
@@ -528,6 +532,7 @@ def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
         f'<section class="lb-box"><h2>달성 순서</h2>{table}</section>'
         f'<div class="pts">{pts_html}</div>'
     )
+
 
 def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")

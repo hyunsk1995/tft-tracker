@@ -9,7 +9,7 @@ from config import LATEST_CSV, PLAYERS
 from discord_notify import send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
-from riot_api import get_recent_placements
+from riot_api import get_recent_placements, get_solo_game_count
 from report import build_html, publish_to_pages
 from scraper import scrape_player
 from tiers import format_short_rank
@@ -32,9 +32,9 @@ def main() -> None:
             recent, _ = get_recent_placements(player["riot_id"])
             recent_txt = " ".join(f"{p}위" for p in recent) if recent else "기록 없음"
             print(f"   ✓ {format_short_rank(*found)} · 최근 10판 {recent_txt}")
-        rows.append(
-            build_row(player, found, error, prev_map.get(player["name"]), recent)
-        )
+        row = build_row(player, found, error, prev_map.get(player["name"]), recent)
+        row["판수"] = None if error else get_solo_game_count(player["riot_id"])
+        rows.append(row)
         time.sleep(1.5)
 
     prev_rows = history[-1]["players"] if history else []

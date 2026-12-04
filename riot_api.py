@@ -319,3 +319,13 @@ def get_recent_placements(
     }
     _save_match_cache(cache)
     return recent[:wanted], None
+
+def get_solo_game_count(riot_id: str) -> int | None:
+    """캐시에 저장된 현재 세트의 솔로 판 수를 돌려준다. 캐시가 없으면 None."""
+    puuid = _session_puuids.get(riot_id) or _load_puuid_cache().get(riot_id)
+    if not puuid:
+        return None
+    entry = _load_match_cache().get(puuid)
+    if not isinstance(entry, dict):
+        return None
+    return len(entry.get("solo_ids", []))
