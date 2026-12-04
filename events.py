@@ -47,7 +47,7 @@ def detect_events(rows: list[dict], prev_rows: list[dict]) -> list[str]:
         if prev_rank.startswith("UR") and not rank.startswith("UR"):
             events.append(f"🎯 **{name}** 랭크 진입: {_rank_text(rank)}")
         elif (
-            prev_rank != rank
+            _rank_order(rank) != _rank_order(prev_rank)
             and not prev_rank.startswith("UR")
             and not rank.startswith("UR")
         ):
