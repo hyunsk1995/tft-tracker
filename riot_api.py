@@ -35,20 +35,45 @@ def load_api_key() -> str | None:
 API_KEY = load_api_key()
 
 _session_puuids: dict[str, str] = {}   # 프로세스 동안 1회만 조회 (계정 API 절약)
+_session_set_date: str | None = None
+_session_current_set: int | None = None
 
 
-def _get_json(url: str) -> tuple[int, dict | list | None]:
+def _parse_retry_after(headers) -> int | None:
+    if not headers:
+        return None
+    raw = headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        return max(0, int(float(str(raw).strip())))
+    except ValueError:
+        return None
+
+
+def _request_json(url: str) -> tuple[int, dict | list | None, int | None]:
     request = Request(
         url,
         headers={"X-Riot-Token": API_KEY or "", "User-Agent": "Mozilla/5.0"},
     )
     try:
         with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-            return response.status, json.loads(response.read().decode("utf-8"))
+            return response.status, json.loads(response.read().decode("utf-8")), None
     except HTTPError as e:
-        return e.code, None
+        return e.code, None, _parse_retry_after(e.headers)
     except (URLError, TimeoutError, OSError):
-        return -1, None
+        return -1, None, None
+
+
+def _get_json(url: str, max_retries: int = 3) -> tuple[int, dict | list | None]:
+    """GET JSON 요청을 보내고, 429 응답 시 Retry-After에 맞춰 재시도한다."""
+    for attempt in range(max_retries + 1):
+        status, body, retry_after = _request_json(url)
+        if status != 429 or attempt >= max_retries:
+            return status, body
+        wait = (retry_after + 1) if retry_after is not None else 15 * (attempt + 1)
+        time.sleep(min(max(wait, 5), 130))
+    return 429, None
 
 
 def _api_error_message(status: int) -> str:
@@ -100,10 +125,17 @@ def ensure_current_set() -> int | None:
 
     하루에 한 번만 갱신하고, 결과는 match_cache.json에 함께 저장한다.
     """
-    cache = _load_match_cache()
+    global _session_set_date, _session_current_set
+
     today = datetime.now().date().isoformat()
+    if _session_set_date == today and _session_current_set is not None:
+        return _session_current_set
+
+    cache = _load_match_cache()
     cached = cache.get("_current_set")
     if cached is not None and cache.get("_current_set_date") == today:
+        _session_set_date = today
+        _session_current_set = cached
         return cached
 
     latest_set: int | None = None
@@ -112,11 +144,13 @@ def ensure_current_set() -> int | None:
         status, match_ids = _get_json(
             f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids?start=0&count=1"
         )
+        time.sleep(0.15)
         if status != 200 or not match_ids:
             continue
         status, match = _get_json(
             f"{ASIA_BASE}/tft/match/v1/matches/{match_ids[0]}"
         )
+        time.sleep(0.15)
         if status != 200 or not match:
             continue
         set_num = match.get("info", {}).get("tft_set_number")
@@ -129,7 +163,11 @@ def ensure_current_set() -> int | None:
         cache["_current_set"] = keep
         cache["_current_set_date"] = today
         _save_match_cache(cache)
+        _session_set_date = today
+        _session_current_set = keep
         return keep
+    _session_set_date = today
+    _session_current_set = cached
     return cached
 
 
@@ -151,9 +189,6 @@ def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
         f"{quote(game.strip())}/{quote(tag.strip())}"
     )
     status, body = _get_json(url)
-    if status == 429:
-        time.sleep(5)
-        status, body = _get_json(url)
     if status != 200:
         if cache.get(riot_id):
             return cache[riot_id], None
@@ -206,9 +241,10 @@ def get_recent_placements(
     if error:
         return None, error
 
+    # ensure_current_set()이 match_cache.json을 갱신할 수 있으므로 반드시 그 뒤에 캐시를 읽는다
+    global_set = ensure_current_set()
     cache = _load_match_cache()
     entry = cache.get(puuid) if isinstance(cache.get(puuid), dict) else {}
-    global_set = ensure_current_set()
     placements_map: dict = entry.get("placements", {})     # match_id -> 등수(0=비솔로)
     solo_ids: list = list(entry.get("solo_ids", []))       # 솔로 경기 id, 최신순
     season_done = bool(entry.get("season_done"))
@@ -223,7 +259,7 @@ def get_recent_placements(
 
     recent: list[int] = []            # 솔로 등수, 최신순
     recent_ids: list = []             # recent에 들어간 경기 id
-    seen_ids: set = set()
+    api_error: str | None = None
     details = 0
     scanned = 0
     start = 0
@@ -241,10 +277,10 @@ def get_recent_placements(
             f"?start={start}&count={PAGE_SIZE}"
         )
         status, match_ids = _get_json(ids_url)
-        if status == 429:
-            time.sleep(5)
-            status, match_ids = _get_json(ids_url)
-        if status != 200 or not match_ids:
+        if status != 200:
+            api_error = _api_error_message(status)
+            break
+        if not match_ids:
             break
 
         for match_id in match_ids:
@@ -255,10 +291,9 @@ def get_recent_placements(
                     break
                 detail_url = f"{ASIA_BASE}/tft/match/v1/matches/{match_id}"
                 status, match = _get_json(detail_url)
-                if status == 429:
-                    time.sleep(5)
-                    status, match = _get_json(detail_url)
                 if status != 200 or not match:
+                    if status != 200:
+                        api_error = _api_error_message(status)
                     stop = True
                     break
                 details += 1
@@ -318,7 +353,7 @@ def get_recent_placements(
         "season_done": season_done,
     }
     _save_match_cache(cache)
-    return recent[:wanted], None
+    return recent[:wanted], api_error
 
 def get_solo_game_count(riot_id: str) -> int | None:
     """캐시에 저장된 현재 세트의 솔로 판 수를 돌려준다. 캐시가 없으면 None."""

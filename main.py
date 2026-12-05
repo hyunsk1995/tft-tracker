@@ -29,7 +29,9 @@ def main() -> None:
         if error:
             print(f"   ⚠ {error}")
         else:
-            recent, _ = get_recent_placements(player["riot_id"])
+            recent, recent_err = get_recent_placements(player["riot_id"])
+            if recent_err:
+                print(f"   ⚠ 최근 전적 조회 일부 실패: {recent_err}")
             recent_txt = " ".join(f"{p}위" for p in recent) if recent else "기록 없음"
             print(f"   ✓ {format_short_rank(*found)} · 최근 10판 {recent_txt}")
         row = build_row(player, found, error, prev_map.get(player["name"]), recent)
