@@ -57,7 +57,20 @@ def main() -> None:
         print(f"웹페이지 업로드 실패: {e}")
 
     events = detect_events(rows, prev_rows)
-    message = build_message(rows, title="🏆 **TFT 4대4 시간별 리포트**")
+    hourly_changes = {
+        r["이름"]: r["누적점수"] - prev_by_name[r["이름"]]["누적점수"]
+        for r in rows
+        if not r.get("오류")
+        and r.get("누적점수") is not None
+        and r["이름"] in prev_by_name
+        and prev_by_name[r["이름"]].get("누적점수") is not None
+    }
+    message = build_message(
+        rows,
+        title="🏆 **TFT 4대4 시간별 리포트**",
+        changes=hourly_changes,
+        change_label="1시간 전 대비",
+    )
     if events:
         message += "\n\n⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
 

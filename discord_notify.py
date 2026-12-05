@@ -72,16 +72,24 @@ def load_rows() -> list[dict]:
 
 
 def build_message(
-    rows: list[dict], title: str = "🏆 **TFT 4대4 데일리 리포트**"
+    rows: list[dict],
+    title: str = "🏆 **TFT 4대4 시간별 리포트**",
+    changes: dict[str, int] | None = None,
+    change_label: str = "1시간 전 대비",
 ) -> str:
     now = datetime.now(KST)
     lines = [f"{title} ({now:%m-%d %H:%M} KST 기준)", ""]
 
+    def _chg(row: dict) -> int:
+        if changes is not None:
+            return changes.get(row["이름"], 0)
+        return 0 if row.get("변화LP") is None else row["변화LP"]
+
     for team in TEAMS:
         team_rows = [r for r in rows if r["팀"] == team]
         rem = sum(r["남은LP"] for r in team_rows if r["남은LP"] is not None)
-        chg = sum(0 if r["변화LP"] is None else r["변화LP"] for r in team_rows)
-        lines.append(f"**{team}** · 남은 합 {rem:,} LP (어제 대비 {chg:+,})")
+        chg = sum(_chg(r) for r in team_rows)
+        lines.append(f"**{team}** · 남은 합 {rem:,} LP ({change_label} {chg:+,})")
 
     lines.append("")
     for team in TEAMS:
@@ -94,7 +102,7 @@ def build_message(
             elif r["남은LP"] == 0:
                 lines.append(f"• {r['이름']} — 달성 완료 🏆")
             else:
-                chg = 0 if r["변화LP"] is None else r["변화LP"]
+                chg = _chg(r)
                 lines.append(
                     f"• {r['이름']} — {_rank_text(r['현재랭크'])}"
                     f" · 남은 {r['남은LP']:,} LP ({chg:+d})"
