@@ -18,6 +18,7 @@ from config import (
 )
 from history import load_history
 from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
+from scraper import build_profile_url
 from tiers import APEX, DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT
 
 TEAMS = ["A팀", "B팀"]
@@ -86,7 +87,8 @@ th, td {
 }
 th { color: var(--muted); font-weight: 600; font-size: .8rem; }
 td.name { text-align: left; font-weight: 600; }
-.nick { color: var(--muted); font-size: .8rem; font-weight: 400; }
+.nick { color: var(--muted); font-size: .8rem; font-weight: 400; text-decoration: none; }
+a.nick:hover { color: var(--text); text-decoration: underline; }
 
 table.lb { font-size: .84rem; }
 table.lb th, table.lb td { padding: 8px 6px; white-space: normal; }
@@ -472,8 +474,18 @@ def _trend_section(history: list[dict]) -> str:
     )
 
 
+def _nick_html(riot_id: str) -> str:
+    if "#" not in riot_id:
+        return f'<span class="nick">{esc(riot_id)}</span>'
+    url = build_profile_url(riot_id)
+    return (
+        f'<a class="nick" href="{esc(url)}" '
+        f'target="_blank" rel="noopener noreferrer">{esc(riot_id)}</a>'
+    )
+
+
 def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
-    name_cell = f'{esc(r["이름"])}<br><span class="nick">{esc(r["닉네임"])}</span>'
+    name_cell = f'{esc(r["이름"])}<br>{_nick_html(r["닉네임"])}'
 
     if r["오류"]:
         return (
