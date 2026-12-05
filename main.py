@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import time
@@ -6,7 +7,7 @@ import pandas as pd
 
 from achievements import update_achievements
 from config import LATEST_CSV, PLAYERS
-from discord_notify import send_to_discord
+from discord_notify import build_message, send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 from riot_api import get_recent_placements, get_solo_game_count
@@ -39,7 +40,12 @@ def main() -> None:
         rows.append(row)
         time.sleep(1.5)
 
-    prev_rows = history[-1]["players"] if history else []
+    prev_by_name: dict[str, dict] = {}
+    for snap in history:
+        for p in snap.get("players", []):
+            if p.get("이름") and not p.get("오류"):
+                prev_by_name[p["이름"]] = p
+    prev_rows = list(prev_by_name.values())
     save_history(history, rows)
     pd.DataFrame(rows).to_csv(LATEST_CSV, index=False, encoding="utf-8-sig")
 
@@ -51,18 +57,20 @@ def main() -> None:
         print(f"웹페이지 업로드 실패: {e}")
 
     events = detect_events(rows, prev_rows)
+    message = build_message(rows, title="🏆 **TFT 4대4 시간별 리포트**")
     if events:
-        message = "⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
-        import os
+        message += "\n\n⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
 
-        if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
-            try:
-                send_to_discord(message)
-                print("Discord 이벤트 알림 전송 완료")
-            except Exception as e:
-                print(f"⚠ Discord 이벤트 전송 실패: {e}")
-        else:
-            print(message)
+    if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+        try:
+            if send_to_discord(message):
+                print("Discord 시간별 알림 전송 완료")
+            else:
+                print("⚠ Discord 시간별 알림 전송 실패")
+        except Exception as e:
+            print(f"⚠ Discord 알림 전송 실패: {e}")
+    else:
+        print(message)
 
     print(f"저장 완료: {LATEST_CSV}, docs/index.html")
 

@@ -71,9 +71,11 @@ def load_rows() -> list[dict]:
     return rows
 
 
-def build_message(rows: list[dict]) -> str:
+def build_message(
+    rows: list[dict], title: str = "🏆 **TFT 4대4 데일리 리포트**"
+) -> str:
     now = datetime.now(KST)
-    lines = [f"🏆 **TFT 4대4 데일리 리포트** ({now:%m-%d %H:%M} KST 기준)", ""]
+    lines = [f"{title} ({now:%m-%d %H:%M} KST 기준)", ""]
 
     for team in TEAMS:
         team_rows = [r for r in rows if r["팀"] == team]
