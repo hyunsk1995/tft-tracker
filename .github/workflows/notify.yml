@@ -1,0 +1,33 @@
+name: Daily Discord notification
+
+on:
+  schedule:
+    - cron: "0 15 * * *"   # 00:00 KST
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tft-daily-notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Send daily summary to Discord
+        run: python discord_notify.py
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TZ: "Asia/Seoul"

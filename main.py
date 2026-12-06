@@ -7,7 +7,7 @@ import pandas as pd
 
 from achievements import update_achievements
 from config import LATEST_CSV, PLAYERS
-from discord_notify import build_message, send_to_discord
+from discord_notify import send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 from riot_api import get_recent_placements, get_solo_game_count
@@ -57,33 +57,18 @@ def main() -> None:
         print(f"웹페이지 업로드 실패: {e}")
 
     events = detect_events(rows, prev_rows)
-    hourly_changes = {
-        r["이름"]: r["누적점수"] - prev_by_name[r["이름"]]["누적점수"]
-        for r in rows
-        if not r.get("오류")
-        and r.get("누적점수") is not None
-        and r["이름"] in prev_by_name
-        and prev_by_name[r["이름"]].get("누적점수") is not None
-    }
-    message = build_message(
-        rows,
-        title="🏆 **TFT 4대4 시간별 리포트**",
-        changes=hourly_changes,
-        change_label="1시간 전 대비",
-    )
     if events:
-        message += "\n\n⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
-
-    if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
-        try:
-            if send_to_discord(message):
-                print("Discord 시간별 알림 전송 완료")
-            else:
-                print("⚠ Discord 시간별 알림 전송 실패")
-        except Exception as e:
-            print(f"⚠ Discord 알림 전송 실패: {e}")
-    else:
-        print(message)
+        message = "⚡ **실시간 소식**\n" + "\n".join(f"- {e}" for e in events)
+        if os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+            try:
+                if send_to_discord(message):
+                    print("Discord 이벤트 알림 전송 완료")
+                else:
+                    print("⚠ Discord 이벤트 알림 전송 실패")
+            except Exception as e:
+                print(f"⚠ Discord 이벤트 전송 실패: {e}")
+        else:
+            print(message)
 
     print(f"저장 완료: {LATEST_CSV}, docs/index.html")
 
