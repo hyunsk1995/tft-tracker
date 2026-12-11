@@ -64,9 +64,11 @@
       "KR_8496808883": 4,
       "KR_8498624760": 2,
       "KR_8498699706": 1,
-      "KR_8498768294": 4
+      "KR_8498768294": 4,
+      "KR_8498797803": 6
     },
     "solo_ids": [
+      "KR_8498797803",
       "KR_8498768294",
       "KR_8498699706",
       "KR_8498624760",
@@ -129,7 +131,7 @@
     ],
     "season_done": true
   },
-  "_updated": "2026-12-12T03:17:37",
+  "_updated": "2026-12-12T04:17:44",
   "53ayg8_lm0mj-OVF9GhHVTvSNqVgM661zs0UGGzfNbdfNslaQanZBeqt5FvZhImF-cvSFK3rqm5cqQ": {
     "set": 19,
     "placements": {
