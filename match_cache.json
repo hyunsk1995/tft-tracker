@@ -94,9 +94,11 @@
       "KR_8502099899": 6,
       "KR_8502187817": 3,
       "KR_8502429287": 3,
-      "KR_8502293569": 4
+      "KR_8502293569": 4,
+      "KR_8502521228": 1
     },
     "solo_ids": [
+      "KR_8502521228",
       "KR_8502429287",
       "KR_8502293569",
       "KR_8502187817",
@@ -189,7 +191,7 @@
     ],
     "season_done": true
   },
-  "_updated": "2026-12-13T23:17:43",
+  "_updated": "2026-12-14T00:17:41",
   "53ayg8_lm0mj-OVF9GhHVTvSNqVgM661zs0UGGzfNbdfNslaQanZBeqt5FvZhImF-cvSFK3rqm5cqQ": {
     "set": 19,
     "placements": {
@@ -259,9 +261,11 @@
       "KR_8501578069": 8,
       "KR_8501683800": 4,
       "KR_8501637005": 4,
-      "KR_8501766071": 8
+      "KR_8501766071": 8,
+      "KR_8502591008": 2
     },
     "solo_ids": [
+      "KR_8502591008",
       "KR_8501766071",
       "KR_8501683800",
       "KR_8501637005",
@@ -537,9 +541,11 @@
       "KR_8500441971": 2,
       "KR_8500633545": 2,
       "KR_8502411748": 6,
-      "KR_8502336551": 8
+      "KR_8502336551": 8,
+      "KR_8502493714": 6
     },
     "solo_ids": [
+      "KR_8502493714",
       "KR_8502411748",
       "KR_8502336551",
       "KR_8500633545",
@@ -740,7 +746,7 @@
     "season_done": true
   },
   "_current_set": 19,
-  "_current_set_date": "2026-12-13",
+  "_current_set_date": "2026-12-14",
   "_FuiqPwUhmAon0iuEkgyN3OlGdW_Uo9TVhoeQdPsZp-0EuD0QXPbc_OR_PCTq8UXIAaf2vUkKvtNug": {
     "set": 19,
     "placements": {
