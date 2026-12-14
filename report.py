@@ -28,6 +28,8 @@ TREND_COLORS = [
     "#b45ff7", "#4fd7f7", "#f74fb4", "#a8c74f",
 ]
 
+PUSH_ATTEMPTS = 3
+
 ICON_SRC = Path("tier_icons")
 ICON_DST = PAGES_DIR / "tier_icons"
 
@@ -654,5 +656,16 @@ def publish_to_pages() -> None:
         ["git", "commit", "-m", f"update {datetime.now():%Y-%m-%d %H:%M}", "--", *path_args],
         check=True,
     )
-    subprocess.run(["git", "push"], check=True)
-    print("웹페이지 업로드 완료")
+    # 원격이 앞서 있으면 push가 거부되므로, rebase로 따라잡고 다시 시도한다
+    for attempt in range(1, PUSH_ATTEMPTS + 1):
+        if subprocess.run(["git", "push"]).returncode == 0:
+            print("웹페이지 업로드 완료")
+            return
+        if attempt == PUSH_ATTEMPTS:
+            break
+        print(f"push 실패 ({attempt}/{PUSH_ATTEMPTS}), 원격 변경을 가져와 재시도")
+        pulled = subprocess.run(["git", "pull", "--rebase", "--autostash"])
+        if pulled.returncode != 0:
+            subprocess.run(["git", "rebase", "--abort"])
+            break
+    raise subprocess.CalledProcessError(1, ["git", "push"])

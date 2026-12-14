@@ -4,7 +4,7 @@ from config import ACHIEVE_FILE, MANUAL_FILE
 
 
 def load_achievements() -> dict[str, str]:
-    """수동 입력 파일(tft_manual.json)을 읽어 {이름: 'YYYY-MM-DD HH:MM'}을 돌려준다."""
+    """수동 입력 파일(leaderboard.json)을 읽어 {이름: 'YYYY-MM-DD HH:MM'}을 돌려준다."""
     if not MANUAL_FILE.exists():
         return {}
     try:

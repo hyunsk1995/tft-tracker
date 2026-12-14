@@ -20,6 +20,10 @@ MATCH_SLEEP = 1.3           # 경기 상세 조회 간 딜레이 (레이트 리�
 PAGE_SIZE = 100             # 경기 목록 페이지 크기
 MAX_DETAIL_FETCHES = 80     # 실행 1회당 새로 조회할 경기 상세 한도 (캐시 제외)
 MAX_SCAN_GAMES = 500        # 1회 실행에서 훑을 최대 경기 수
+# match_cache.json 최상위의 메타데이터 키 (그 외 키는 전부 PUUID).
+# PUUID도 '_'로 시작할 수 있으므로 접두사가 아니라 정확한 이름으로 구분한다.
+CACHE_META_KEYS = {"_updated", "_current_set", "_current_set_date"}
+OLD_SET = -1                # placements 값: 이전 시즌 경기(현 시즌 경계)
 
 
 def load_api_key() -> str | None:
@@ -104,7 +108,7 @@ def _save_puuid_cache(cache: dict) -> None:
 
 
 def _load_match_cache() -> dict:
-    """{puuid: {set, placements: {match_id: 등수(0=비솔로)}, solo_ids, season_done}}"""
+    """{puuid: {set, placements: {match_id: 등수(0=비솔로, -1=이전 시즌)}, solo_ids, scan_complete}}"""
     if MATCH_CACHE_FILE.exists():
         try:
             return json.loads(MATCH_CACHE_FILE.read_text(encoding="utf-8"))
@@ -139,7 +143,7 @@ def ensure_current_set() -> int | None:
         return cached
 
     latest_set: int | None = None
-    puuids = [k for k in cache if not k.startswith("_")]
+    puuids = [k for k in cache if k not in CACHE_META_KEYS]
     for puuid in puuids:
         status, match_ids = _get_json(
             f"{ASIA_BASE}/tft/match/v1/matches/by-puuid/{puuid}/ids?start=0&count=1"
@@ -232,6 +236,8 @@ def get_recent_placements(
     """현 시즌 솔로 랭크 경기 등수를 최신순 최대 wanted개 돌려준다.
 
     경기 상세 결과는 match_cache.json에 캐싱해서 반복 호출 비용을 줄인다.
+    판수 집계를 위해 최근 wanted판을 채운 뒤에도 시즌 시작까지 계속 훑는다
+    (실행 1회당 조회 한도가 있어 여러 번에 걸쳐 채워질 수 있다).
     시즌이 바뀌면(set 번호) 캐시를 초기화한다.
     """
     if not API_KEY:
@@ -247,7 +253,9 @@ def get_recent_placements(
     entry = cache.get(puuid) if isinstance(cache.get(puuid), dict) else {}
     placements_map: dict = entry.get("placements", {})     # match_id -> 등수(0=비솔로)
     solo_ids: list = list(entry.get("solo_ids", []))       # 솔로 경기 id, 최신순
-    season_done = bool(entry.get("season_done"))
+    # 시즌 시작까지 빠짐없이 훑었는지. (예전 season_done은 10판만 채우고도
+    # 참이 될 수 있었으므로 믿지 않고, 키가 없으면 다시 훑는다.)
+    season_done = bool(entry.get("scan_complete"))
     current_set = entry.get("set")
 
     if global_set is not None and current_set != global_set:
@@ -280,11 +288,16 @@ def get_recent_placements(
         if status != 200:
             api_error = _api_error_message(status)
             break
-        if not match_ids:
+        if not match_ids:                              # 더 볼 경기 없음 = 전체 스캔 완료
+            season_done = True
             break
 
         for match_id in match_ids:
             placement = placements_map.get(match_id)
+            if placement == OLD_SET:                   # 캐시된 시즌 경계
+                season_done = True
+                stop = True
+                break
             if placement is None:                      # 캐시에 없는 경기만 상세 조회
                 if details >= MAX_DETAIL_FETCHES:
                     stop = True
@@ -303,6 +316,7 @@ def get_recent_placements(
                 set_num = info.get("tft_set_number")
                 if current_set is not None and set_num != current_set:
                     # 현재 시즌이 아닌 기록: 여기까지만 보고 중단
+                    placements_map[match_id] = OLD_SET
                     season_done = True
                     stop = True
                     break
@@ -325,13 +339,12 @@ def get_recent_placements(
                 if match_id not in recent_ids:         # 최신순 유지
                     recent_ids.append(match_id)
                     recent.append(placement)
-            if len(recent) >= wanted:
-                stop = True
-                break
 
         scanned += len(match_ids)
-        if stop or len(match_ids) < PAGE_SIZE:         # 마지막 페이지 = 시즌 전체 스캔 완료
-            season_done = True if len(match_ids) < PAGE_SIZE else season_done
+        if stop:                                       # 한도/오류/시즌 경계로 중단
+            break
+        if len(match_ids) < PAGE_SIZE:                 # 마지막 페이지까지 다 봄 = 전체 스캔 완료
+            season_done = True
             break
         start += PAGE_SIZE
 
@@ -350,7 +363,7 @@ def get_recent_placements(
         "set": current_set,
         "placements": placements_map,
         "solo_ids": recent_ids + [m for m in solo_ids if m not in recent_ids],
-        "season_done": season_done,
+        "scan_complete": season_done,
     }
     _save_match_cache(cache)
     return recent[:wanted], api_error

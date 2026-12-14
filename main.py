@@ -1,9 +1,8 @@
+import csv
 import os
 import subprocess
 import sys
 import time
-
-import pandas as pd
 
 from achievements import update_achievements
 from config import LATEST_CSV, PLAYERS
@@ -47,14 +46,19 @@ def main() -> None:
                 prev_by_name[p["이름"]] = p
     prev_rows = list(prev_by_name.values())
     save_history(history, rows)
-    pd.DataFrame(rows).to_csv(LATEST_CSV, index=False, encoding="utf-8-sig")
+    with open(LATEST_CSV, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
 
     achievements = update_achievements(rows)
     build_html(rows, achievements)
+    publish_failed = False
     try:
         publish_to_pages()
     except subprocess.CalledProcessError as e:
-        print(f"웹페이지 업로드 실패: {e}")
+        publish_failed = True
+        print(f"웹페이지 업로드 실패: {e}", file=sys.stderr)
 
     events = detect_events(rows, prev_rows)
     if events:
@@ -71,6 +75,9 @@ def main() -> None:
             print(message)
 
     print(f"저장 완료: {LATEST_CSV}, docs/index.html")
+    if publish_failed:
+        # 조용히 넘어가면 이번 갱신분이 러너와 함께 사라지므로 실행을 실패로 표시한다
+        sys.exit(1)
 
 
 if __name__ == "__main__":
