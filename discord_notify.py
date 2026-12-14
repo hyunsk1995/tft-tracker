@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
+from key_status import expired_since
 from tiers import rank_text
 
 LATEST_CSV = "tft_4v4_latest.csv"
@@ -84,6 +85,13 @@ def build_message(rows: list[dict]) -> str:
 
     done = [r["이름"] for r in rows if r.get("남은LP") == 0]
     lines.append("🎉 달성자: " + (", ".join(done) if done else "아직 없음"))
+
+    since = expired_since()
+    if since:
+        lines.append(
+            f"🔑 Riot API 키 만료 중 ({since[5:16].replace('T', ' ')}부터)"
+            " — 랭크·판수는 lolchess 기준, 최근 전적은 멈춤"
+        )
     return "\n".join(lines)
 
 

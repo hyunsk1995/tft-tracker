@@ -3,7 +3,7 @@
 import subprocess
 from datetime import datetime
 
-from config import ACHIEVE_FILE, HISTORY_FILE, LATEST_CSV, PAGES_DIR
+from config import ACHIEVE_FILE, API_STATUS_FILE, HISTORY_FILE, LATEST_CSV, PAGES_DIR
 from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
 
 PUSH_ATTEMPTS = 3
@@ -12,7 +12,7 @@ PUSH_ATTEMPTS = 3
 def publish_to_pages() -> None:
     paths = [
         p
-        for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE, MATCH_CACHE_FILE, PUUID_CACHE_FILE]
+        for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE, MATCH_CACHE_FILE, PUUID_CACHE_FILE, API_STATUS_FILE]
         if p.exists()
     ]
     if not paths:

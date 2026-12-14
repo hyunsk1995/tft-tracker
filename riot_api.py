@@ -38,6 +38,9 @@ def load_api_key() -> str | None:
 
 API_KEY = load_api_key()
 
+key_invalid = False   # 이번 실행에서 401/403을 받았는지 (개발용 키는 24시간마다 만료)
+key_worked = False    # 이번 실행에서 성공 응답을 한 번이라도 받았는지
+
 _session_puuids: dict[str, str] = {}   # 프로세스 동안 1회만 조회 (계정 API 절약)
 _session_set_date: str | None = None
 _session_current_set: int | None = None
@@ -70,9 +73,20 @@ def _request_json(url: str) -> tuple[int, dict | list | None, int | None]:
 
 
 def _get_json(url: str, max_retries: int = 3) -> tuple[int, dict | list | None]:
-    """GET JSON 요청을 보내고, 429 응답 시 Retry-After에 맞춰 재시도한다."""
+    """GET JSON 요청을 보내고, 429 응답 시 Retry-After에 맞춰 재시도한다.
+
+    키가 만료된 것을 한 번 확인하면 남은 실행 동안은 요청을 보내지 않고 바로 403을
+    돌려준다. 호출하는 쪽은 평소의 실패 처리(캐시·lolchess 폴백)를 그대로 탄다.
+    """
+    global key_invalid, key_worked
+    if key_invalid:
+        return 403, None
     for attempt in range(max_retries + 1):
         status, body, retry_after = _request_json(url)
+        if status in (401, 403):
+            key_invalid = True
+        elif status == 200:
+            key_worked = True
         if status != 429 or attempt >= max_retries:
             return status, body
         wait = (retry_after + 1) if retry_after is not None else 15 * (attempt + 1)
@@ -82,7 +96,7 @@ def _get_json(url: str, max_retries: int = 3) -> tuple[int, dict | list | None]:
 
 def _api_error_message(status: int) -> str:
     if status == 401 or status == 403:
-        return "Riot API 키가 유효하지 않음 (403)"
+        return "Riot API 키 만료 또는 무효 (403)"
     if status == 404:
         return "데이터를 찾을 수 없음 (404)"
     if status == 429:
