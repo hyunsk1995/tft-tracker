@@ -9,34 +9,16 @@ import ast
 import csv
 import json
 import os
-import re
 import sys
 from urllib.error import HTTPError
 import urllib.request
 from datetime import datetime, timezone, timedelta
 
-from tiers import APEX, SHORT_TO_TIER
+from tiers import rank_text
 
 LATEST_CSV = "tft_4v4_latest.csv"
 TEAMS = ["A팀", "B팀"]
 KST = timezone(timedelta(hours=9))
-
-
-def _rank_text(short: str) -> str:
-    """'E4 80' -> 'Emerald 4 80 LP', 'UR 0' -> 'Unranked', 'M 120' -> 'Master 120 LP'"""
-    m = re.match(r"^(UR|[A-Z]+)(\d)?\s+(\d+)$", short)
-    if not m:
-        return short
-    code, div, lp = m.groups()
-    if code == "UR":
-        return "Unranked"
-    tier = SHORT_TO_TIER.get(code)
-    if tier is None:
-        return short
-    name = tier.title()
-    if tier in APEX or not div:
-        return f"{name} {lp} LP"
-    return f"{name} {div} {lp} LP"
 
 
 def _to_int(value) -> int | None:
@@ -94,7 +76,7 @@ def build_message(rows: list[dict]) -> str:
             else:
                 chg = 0 if r["변화LP"] is None else r["변화LP"]
                 lines.append(
-                    f"• {r['이름']} — {_rank_text(r['현재랭크'])}"
+                    f"• {r['이름']} — {rank_text(r['현재랭크'])}"
                     f" · 남은 {r['남은LP']:,} LP ({chg:+d})"
                     f" · 최근 {recent_txt}"
                 )

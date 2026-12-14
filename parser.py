@@ -10,7 +10,8 @@ TIER_PAT = (
 # 예: "Master0 LP", "Unranked0 LP", "다이아몬드 I 81 LP", "EMERALD IV 20 LP"
 RANK_RE = re.compile(
     r"(?<![A-Za-z가-힣])(Unranked|" + TIER_PAT + r")"
-    r"(?:\s*(IV|III|II|I|[1-4]))?"
+    # 숫자 디비전 뒤에 숫자가 또 오면 LP의 일부다 ("Master 120 LP"의 1은 디비전이 아님)
+    r"(?:\s*(IV|III|II|I|[1-4](?!\d)))?"
     r"\s*(\d{1,4})\s*LP",
     re.IGNORECASE,
 )
@@ -56,7 +57,9 @@ def find_solo_rank(body_text: str) -> tuple[str, str | None, int] | None:
         div = ROMAN_TO_DIV.get(div_raw.upper(), div_raw) if div_raw else None
         lp = int(m.group(3))
 
-        if tier not in APEX and tier != "UNRANKED" and div is None:
+        if tier in APEX or tier == "UNRANKED":
+            div = None                # 디비전이 없는 티어
+        elif div is None:
             continue
         return tier, div, lp
     return None

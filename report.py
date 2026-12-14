@@ -2,14 +2,10 @@ import html
 import random
 import re
 import shutil
-import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import (
-    ACHIEVE_FILE,
-    HISTORY_FILE,
-    LATEST_CSV,
     PAGES_DIR,
     POINTS,
     TAUNT_BEHIND,
@@ -17,9 +13,10 @@ from config import (
     TIE_THRESHOLD,
 )
 from history import load_history
-from riot_api import MATCH_CACHE_FILE, PUUID_CACHE_FILE
 from scraper import build_profile_url
-from tiers import APEX, DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT
+from tiers import (
+    DIV_OFFSET, GOAL_RE, SHORT_TO_TIER, TIER_BASE, TIER_SHORT, goal_text, rank_text,
+)
 
 TEAMS = ["A팀", "B팀"]
 
@@ -27,8 +24,6 @@ TREND_COLORS = [
     "#4f8ef7", "#f75f5f", "#59c96f", "#f7b34f",
     "#b45ff7", "#4fd7f7", "#f74fb4", "#a8c74f",
 ]
-
-PUSH_ATTEMPTS = 3
 
 ICON_SRC = Path("tier_icons")
 ICON_DST = PAGES_DIR / "tier_icons"
@@ -226,43 +221,6 @@ def _goal_key(goal: str) -> str:
     """'E4 0' -> 'emerald'"""
     m = GOAL_RE.match(goal)
     return SHORT_TO_TIER[m.group(1).upper()].lower()
-
-
-def _fmt(tier: str, div: str | None, lp: str) -> str:
-    """('EMERALD', '4', '80') -> 'Emerald 4 80 LP', ('MASTER', None, '0') -> 'Master 0 LP'"""
-    name = tier.title()
-    if tier in APEX or not div:
-        return f"{name} {lp} LP"
-    return f"{name} {div} {lp} LP"
-
-
-def _rank_text(short_rank: str) -> str:
-    """'E4 80' -> 'Emerald 4 80 LP', 'UR 0' -> 'Unranked'"""
-    m = re.match(r"^(UR|[A-Z]+)(\d)?\s+(\d+)$", short_rank)
-    if not m:
-        return short_rank
-    code, div, lp = m.groups()
-    if code == "UR":
-        return "Unranked"
-    tier = SHORT_TO_TIER.get(code)
-    if tier is None:
-        return short_rank
-    return _fmt(tier, div, lp)
-
-
-def _goal_text(goal: str) -> str:
-    """'E4 0' -> 'Emerald 4', 'E4 50' -> 'Emerald 4 50 LP', 'M 0' -> 'Master'"""
-    m = GOAL_RE.match(goal)
-    tier = SHORT_TO_TIER[m.group(1).upper()]
-    nums = re.findall(r"\d+", m.group(2))
-    if tier in APEX:
-        lp = nums[0] if nums else "0"
-        base = tier.title()
-        return base if lp == "0" else f"{base} {lp} LP"
-    div = nums[0] if nums else None
-    lp = nums[1] if len(nums) > 1 else "0"
-    base = f"{tier.title()} {div}" if div else tier.title()
-    return base if lp == "0" else f"{base} {lp} LP"
 
 
 def _team_stats(rows: list[dict], team: str) -> dict:
@@ -507,8 +465,8 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     games = r.get("판수")
     games_html = "-" if games is None else f"{games}"
 
-    rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(_rank_text(r["현재랭크"]))
-    goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(_goal_text(r["목표"]))
+    rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(rank_text(r["현재랭크"]))
+    goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(goal_text(r["목표"]))
     recent_cell = _recent_html(r.get("최근10판") or [], etas.get(r["이름"], ""))
 
     return (
@@ -632,40 +590,3 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 
     PAGES_DIR.mkdir(exist_ok=True)
     (PAGES_DIR / "index.html").write_text(page, encoding="utf-8")
-
-
-def publish_to_pages() -> None:
-    paths = [
-        p
-        for p in [PAGES_DIR, HISTORY_FILE, LATEST_CSV, ACHIEVE_FILE, MATCH_CACHE_FILE, PUUID_CACHE_FILE]
-        if p.exists()
-    ]
-    if not paths:
-        print("발행할 파일 없음")
-        return
-    path_args = [str(path) for path in paths]
-    subprocess.run(["git", "add", "--", *path_args], check=True)
-    # returncode 0 = 스테이징된 변경 없음
-    no_change = subprocess.run(
-        ["git", "diff", "--cached", "--quiet", "--", *path_args]
-    ).returncode == 0
-    if no_change:
-        print("발행할 변경 없음, push 생략")
-        return
-    subprocess.run(
-        ["git", "commit", "-m", f"update {datetime.now():%Y-%m-%d %H:%M}", "--", *path_args],
-        check=True,
-    )
-    # 원격이 앞서 있으면 push가 거부되므로, rebase로 따라잡고 다시 시도한다
-    for attempt in range(1, PUSH_ATTEMPTS + 1):
-        if subprocess.run(["git", "push"]).returncode == 0:
-            print("웹페이지 업로드 완료")
-            return
-        if attempt == PUSH_ATTEMPTS:
-            break
-        print(f"push 실패 ({attempt}/{PUSH_ATTEMPTS}), 원격 변경을 가져와 재시도")
-        pulled = subprocess.run(["git", "pull", "--rebase", "--autostash"])
-        if pulled.returncode != 0:
-            subprocess.run(["git", "rebase", "--abort"])
-            break
-    raise subprocess.CalledProcessError(1, ["git", "push"])

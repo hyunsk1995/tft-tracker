@@ -10,7 +10,8 @@ from discord_notify import send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 from riot_api import get_recent_placements, get_solo_game_count
-from report import build_html, publish_to_pages
+from publish import publish_to_pages
+from report import build_html
 from scraper import scrape_player
 from tiers import format_short_rank
 

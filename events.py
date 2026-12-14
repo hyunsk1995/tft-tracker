@@ -1,23 +1,6 @@
 """시간별 갱신에서 눈에 띄는 변화를 감지해 Discord 알림 문장을 만든다."""
 
-import re
-
-from report import _goal_text, _rank_text
-from tiers import SHORT_TO_TIER, TIER_BASE
-
-TIER_ORDER = list(TIER_BASE)   # IRON → ... → CHALLENGER
-
-
-def _rank_order(short: str) -> tuple[int, int]:
-    """'E4 80' → (티어 순서, -디비전). 디비전은 1이 가장 높으므로 부호를 뒤집는다."""
-    m = re.match(r"^(UR|[A-Z]+)(\d)?\s+(\d+)$", short)
-    if not m or m.group(1) == "UR":
-        return (-1, 0)
-    tier = SHORT_TO_TIER.get(m.group(1))
-    if tier is None:
-        return (-1, 0)
-    div = int(m.group(2)) if m.group(2) else 0
-    return (TIER_ORDER.index(tier), -div)
+from tiers import goal_text, rank_order, rank_text
 
 BIG_LP_MOVE = 100   # 1시간 새 이만큼 누적점수가 변하면 등락 알림
 
@@ -42,17 +25,17 @@ def detect_events(rows: list[dict], prev_rows: list[dict]) -> list[str]:
         achieved = rem == 0 and (prev_rem is None or prev_rem > 0)
 
         if achieved:
-            events.append(f"🏆 **{name}** 목표 달성! ({_goal_text(r['목표'])})")
+            events.append(f"🏆 **{name}** 목표 달성! ({goal_text(r['목표'])})")
 
         if prev_rank.startswith("UR") and not rank.startswith("UR"):
-            events.append(f"🎯 **{name}** 랭크 진입: {_rank_text(rank)}")
+            events.append(f"🎯 **{name}** 랭크 진입: {rank_text(rank)}")
         elif (
-            _rank_order(rank) != _rank_order(prev_rank)
+            rank_order(rank) != rank_order(prev_rank)
             and not prev_rank.startswith("UR")
             and not rank.startswith("UR")
         ):
-            move = "📈 승급!" if _rank_order(rank) > _rank_order(prev_rank) else "📉 강등..."
-            events.append(f"{move} **{name}** {_rank_text(prev_rank)} → {_rank_text(rank)}")
+            move = "📈 승급!" if rank_order(rank) > rank_order(prev_rank) else "📉 강등..."
+            events.append(f"{move} **{name}** {rank_text(prev_rank)} → {rank_text(rank)}")
 
         if not achieved and total is not None and prev_total is not None:
             delta = total - prev_total
