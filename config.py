@@ -3,6 +3,8 @@ from pathlib import Path
 
 HEADLESS = os.getenv("HEADLESS", "false").lower() in {"1", "true", "yes"}  # 하위 호환용 (미사용)
 HISTORY_FILE = Path("tft_history.json")
+HISTORY_FULL_DAYS = 2     # 이 기간의 스냅샷은 전부 보관
+HISTORY_DETAIL_DAYS = 14  # 이 기간까지는 점수 변화 지점 보관, 그 이전은 하루 1개
 LATEST_CSV = Path("tft_4v4_latest.csv")
 DEBUG_DIR = Path("tft_debug")
 PAGES_DIR = Path("docs")
