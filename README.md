@@ -15,6 +15,8 @@
 | Python 파일 변경 시 | 테스트 실행 | `test.yml` |
 
 아무도 게임을 하지 않아 값이 그대로면 기록과 커밋을 건너뜁니다. 그래도 6시간에 한 번은 갱신합니다.
+페이지 디자인만 바꿨을 때처럼 바로 다시 발행하려면 `python3 trigger_refresh.py --force`를 실행하거나,
+Actions 탭에서 "Refresh TFT data"를 수동 실행하며 force를 켭니다.
 
 GitHub의 스케줄 실행이 이 저장소에서 잘 발화하지 않아, PC의 cron에서 `trigger_refresh.py`로
 워크플로를 직접 실행시키고 있습니다. 사용법은 그 파일 맨 위 주석에 있습니다.

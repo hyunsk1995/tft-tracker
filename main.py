@@ -120,8 +120,10 @@ def main() -> None:
     key_expired = _key_expired_since(riot_api.key_invalid, riot_api.key_worked, was_expired)
     banner_changed = bool(key_expired) != bool(was_expired)
 
+    # 페이지 디자인만 바꿨을 때처럼 값이 그대로여도 다시 발행해야 하면 FORCE_REFRESH=true
+    forced = os.getenv("FORCE_REFRESH", "").strip().lower() in {"1", "true", "yes"}
     if (
-        not notice and not banner_changed and not riot_api.cache_changed
+        not forced and not notice and not banner_changed and not riot_api.cache_changed
         and _nothing_new(history, rows)
     ):
         print(f"변화 없음: 기록·발행을 건너뜁니다 (최대 {HEARTBEAT_HOURS}시간 간격으로는 갱신)")

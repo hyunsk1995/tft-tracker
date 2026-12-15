@@ -4,6 +4,9 @@ GitHub 스케줄러가 이 저장소에서 발화하지 않아 cron + workflow_d
 토큰은 git push에 쓰는 것과 동일한 github.com 자격증명(git credential store)을
 재사용하므로 별도 파일로 저장하지 않는다.
 
+페이지 디자인만 바꿔서 값 변화가 없어도 바로 다시 발행하려면:
+  python3 trigger_refresh.py --force
+
 cron 예시:
   17 * * * * cd /home/hk416an/dev/tft-tracker && /usr/bin/python3 trigger_refresh.py >> /home/hk416an/tft-trigger-refresh.log 2>&1
   2 0 * * * cd /home/hk416an/dev/tft-tracker && /usr/bin/python3 trigger_refresh.py notify.yml >> /home/hk416an/tft-trigger-refresh.log 2>&1
@@ -33,10 +36,13 @@ def git_token() -> str | None:
     return None
 
 
-def dispatch(workflow: str, token: str) -> int:
+def dispatch(workflow: str, token: str, force: bool = False) -> int:
+    body: dict = {"ref": "main"}
+    if force:
+        body["inputs"] = {"force": "true"}   # 변화가 없어도 페이지를 다시 발행
     req = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/actions/workflows/{workflow}/dispatches",
-        data=json.dumps({"ref": "main"}).encode(),
+        data=json.dumps(body).encode(),
         headers={
             "Authorization": f"token {token}",
             "Accept": "application/vnd.github+json",
@@ -56,9 +62,11 @@ def main() -> None:
         print("github.com 자격증명을 찾을 수 없습니다 (git credential store 확인)")
         sys.exit(1)
 
-    workflow = sys.argv[1] if len(sys.argv) > 1 else "refresh.yml"
+    args = [a for a in sys.argv[1:] if a != "--force"]
+    force = "--force" in sys.argv[1:]
+    workflow = args[0] if args else "refresh.yml"
     now = datetime.now(KST)
-    status = dispatch(workflow, token)
+    status = dispatch(workflow, token, force)
     print(f"{now:%Y-%m-%d %H:%M:%S KST} {workflow} dispatch -> HTTP {status}")
 
 

@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "변화가 없어도 페이지를 다시 만들어 발행"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -37,4 +42,5 @@ jobs:
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          FORCE_REFRESH: ${{ inputs.force }}
           TZ: "Asia/Seoul"
