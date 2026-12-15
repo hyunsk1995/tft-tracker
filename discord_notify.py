@@ -90,7 +90,7 @@ def build_message(rows: list[dict]) -> str:
     if since:
         lines.append(
             f"🔑 Riot API 키 만료 중 ({since[5:16].replace('T', ' ')}부터)"
-            " — 랭크·판수는 lolchess 기준, 최근 전적은 멈춤"
+            " — 수치가 마지막으로 확인한 값에 멈춰 있을 수 있음"
         )
     return "\n".join(lines)
 

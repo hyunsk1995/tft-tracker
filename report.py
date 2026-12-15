@@ -124,6 +124,7 @@ section.trend.focus g.series { opacity: .15; }
 section.trend.focus g.series.active { opacity: 1; }
 .trend-hint { color: var(--muted); font-size: .75rem; padding: 0 16px; margin: 2px 0 0; }
 .eta { margin-left: 12px; color: var(--muted); }
+.stale { display: block; color: var(--down); font-size: .72rem; font-weight: 400; }
 .stats { margin-left: 12px; color: var(--muted); white-space: nowrap; }
 .stats b { color: var(--text); font-weight: 600; }
 
@@ -544,6 +545,19 @@ def _nick_html(riot_id: str) -> str:
     )
 
 
+def _stale_html(r: dict) -> str:
+    """조회에 실패해 예전 값을 보여 주는 행에 붙이는 '언제 기준' 표시."""
+    as_of = r.get("기준시각")
+    if not as_of:
+        return ""
+    try:
+        when = f"{datetime.fromisoformat(as_of):%m-%d %H:%M}"
+    except (TypeError, ValueError):
+        when = str(as_of)
+    reason = r.get("조회오류") or "조회 실패"
+    return f'<span class="stale" title="{esc(reason)}">⏸ {esc(when)} 기준</span>'
+
+
 def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     name_cell = f'{esc(r["이름"])}<br>{_nick_html(r["닉네임"])}'
 
@@ -566,6 +580,7 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
     games_html = "-" if games is None else f"{games}"
 
     rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(rank_text(r["현재랭크"]))
+    rank_cell += _stale_html(r)
     goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(goal_text(r["목표"]))
     recent_cell = _recent_html(
         r.get("최근10판") or [], etas.get(r["이름"], ""), _stats_html(r)
@@ -648,7 +663,7 @@ def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
     )
 
 
-def _key_alert(expired_since: str | None) -> str:
+def _key_alert(expired_since: str | None, frozen: bool = False) -> str:
     """Riot API 키가 만료된 동안 페이지 맨 위에 띄우는 빨간 경고."""
     if not expired_since:
         return ""
@@ -658,8 +673,13 @@ def _key_alert(expired_since: str | None) -> str:
         since = ""
     return (
         f'<div class="alert" role="alert">🔑 Riot API 키가 만료됐습니다{esc(since)}'
-        "<small>랭크와 게임 수는 lolchess.gg 기준이고, 최근 10판과 시즌 통계는 "
-        "키를 갱신할 때까지 멈춰 있습니다.</small></div>"
+        + (
+            "<small>새 키로 바꿀 때까지 ⏸ 표시가 붙은 수치는 마지막으로 확인한 값에 "
+            "멈춰 있습니다.</small></div>"
+            if frozen else
+            "<small>랭크와 게임 수는 lolchess.gg 기준이고, 최근 10판과 시즌 통계는 "
+            "키를 갱신할 때까지 멈춰 있습니다.</small></div>"
+        )
     )
 
 
@@ -697,7 +717,7 @@ def build_html(
 <h1>TFT 4대4 현황</h1>
 <p>마지막 갱신 {now} · 변화는 어제 기록 기준 · 변동이 없으면 최대 {HEARTBEAT_HOURS}시간까지 갱신을 쉽니다</p>
 </header>
-{_key_alert(key_expired_since)}
+{_key_alert(key_expired_since, any(r.get("기준시각") for r in rows))}
 <div class="layout">
 <div class="main">{main_html}</div>
 <aside class="side">{side_html}</aside>

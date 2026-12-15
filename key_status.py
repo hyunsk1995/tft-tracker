@@ -11,9 +11,10 @@ from config import API_STATUS_FILE
 
 EXPIRED_MESSAGE = (
     "🔑 **Riot API 키가 만료됐어요.** 새 키를 발급해 `RIOT_API_KEY` 시크릿을 갱신해 주세요.\n"
-    "그동안 랭크와 판수는 lolchess.gg에서 가져옵니다 (최근 10판은 갱신이 멈춥니다)."
+    "그때까지 최근 10판과 시즌 통계는 멈추고, 랭크는 lolchess.gg에서 가져옵니다. "
+    "lolchess.gg도 막혀 있으면 마지막으로 확인한 값을 그대로 보여 줍니다."
 )
-RECOVERED_MESSAGE = "✅ **Riot API 키가 다시 동작합니다.** 최근 10판 갱신을 재개합니다."
+RECOVERED_MESSAGE = "✅ **Riot API 키가 다시 동작합니다.** 갱신을 재개합니다."
 
 
 def load_status() -> dict:

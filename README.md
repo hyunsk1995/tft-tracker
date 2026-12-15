@@ -4,7 +4,7 @@
 매시간 랭크를 조회해 웹페이지를 갱신하고, 눈에 띄는 변화는 Discord로 알립니다.
 
 - 웹페이지: https://hyunsk1995.github.io/tft-tracker/
-- 데이터 출처: Riot Games API (키가 만료된 동안은 lolchess.gg)
+- 데이터 출처: Riot Games API (키가 만료된 동안은 lolchess.gg, 그것도 안 되면 마지막 확인 값)
 
 ## 동작 방식
 
@@ -39,8 +39,9 @@ GitHub의 스케줄 실행이 이 저장소에서 잘 발화하지 않아, PC의
 
 ### Riot API 키 갱신
 
-개발용 키는 24시간마다 만료됩니다. 만료되면 Discord로 알림이 오고, 그동안 랭크와 판수는
-lolchess.gg에서 가져옵니다 (최근 10판과 시즌 통계는 갱신이 멈춥니다).
+개발용 키는 24시간마다 만료됩니다. 만료되면 Discord로 알림이 오고 페이지 위에 빨간 경고가 뜹니다.
+그동안 최근 10판과 시즌 통계는 멈추고, 랭크와 판수는 lolchess.gg에서 가져옵니다.
+lolchess.gg가 자동 접근을 막고 있으면(403) 마지막으로 확인한 값을 `⏸ 기준 시각`과 함께 그대로 보여 줍니다.
 [개발자 포털](https://developer.riotgames.com)에서 새 키를 발급받아 시크릿을 바꿔 주세요.
 
 ```bash

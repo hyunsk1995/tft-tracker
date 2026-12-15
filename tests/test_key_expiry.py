@@ -201,5 +201,78 @@ class PageAlertTest(unittest.TestCase):
             self.assertIsNone(main._key_expired_since(False, True, since))      # 복구
 
 
+class KeepLastKnownValuesTest(unittest.TestCase):
+    """Riot API도 lolchess도 안 될 때 '조회 실패' 대신 마지막 확인 값을 유지한다."""
+
+    PLAYER = {"name": "홍길동", "riot_id": "길동#KR1", "team": "A팀", "goal": "P4 0"}
+
+    def history(self):
+        from tests.helpers import make_row
+        good = make_row(rank="G4 50", total=1250, recent=[1, 2], games=30)
+        failed = make_row(rank="조회실패", total=None, error="403")
+        return [
+            {"timestamp": "2026-12-15T13:17:00", "players": [make_row(total=1200)]},
+            {"timestamp": "2026-12-15T14:17:00", "players": [good]},
+            {"timestamp": "2026-12-15T15:17:00", "players": [failed]},
+        ]
+
+    def test_last_good_row_skips_failed_snapshots(self):
+        import history
+        row, as_of = history.last_good_rows(self.history())["홍길동"]
+        self.assertEqual((row["누적점수"], as_of), (1250, "2026-12-15T14:17:00"))
+        self.assertEqual(history.last_good_rows([]), {})
+
+    def test_stale_row_keeps_values_and_marks_time(self):
+        import history
+        last, as_of = history.last_good_rows(self.history())["홍길동"]
+        row = history.build_stale_row(self.PLAYER, last, as_of, {"누적점수": 1200}, "키 만료 (403)")
+        self.assertEqual(row["현재랭크"], "G4 50")
+        self.assertEqual(row["남은LP"], 350)
+        self.assertEqual(row["변화LP"], 50)
+        self.assertEqual(row["최근10판"], [1, 2])
+        self.assertEqual(row["판수"], 30)
+        self.assertIsNone(row["오류"])
+        self.assertEqual(row["기준시각"], "2026-12-15T14:17:00")
+        self.assertEqual(row["조회오류"], "키 만료 (403)")
+        # 다음 시간에도 실패하면 원래 확인 시각을 유지한다
+        again = history.build_stale_row(self.PLAYER, row, "2026-12-15T16:17:00", None, "403")
+        self.assertEqual(again["기준시각"], "2026-12-15T14:17:00")
+
+    def test_stale_row_follows_current_goal(self):
+        import history
+        last, as_of = history.last_good_rows(self.history())["홍길동"]
+        harder = dict(self.PLAYER, goal="E4 0", team="B팀")
+        row = history.build_stale_row(harder, last, as_of, None)
+        self.assertEqual((row["팀"], row["목표점수"], row["남은LP"]), ("B팀", 2000, 750))
+
+    def test_fresh_rows_have_no_stale_mark(self):
+        import history
+        row = history.build_row(self.PLAYER, ("GOLD", "IV", 50), None, None)
+        self.assertIsNone(row["기준시각"])
+        self.assertIsNone(row["조회오류"])
+
+    def test_page_marks_stale_rows_and_explains_in_alert(self):
+        import history
+        import report
+        last, as_of = history.last_good_rows(self.history())["홍길동"]
+        row = history.build_stale_row(self.PLAYER, last, as_of, None, "키 만료 (403)")
+        row.update({"평균등수": None, "순방률": None, "1등": None})
+        with in_temp_dir(), mock.patch.object(history, "HISTORY_FILE", Path("h.json")):
+            report.build_html([row], {}, "2026-12-15T15:17:22")
+            page = (report.PAGES_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("조회 실패 ·", page)
+        self.assertIn("Gold 4 50 LP", page)
+        self.assertIn('<span class="stale" title="키 만료 (403)">⏸ 12-15 14:17 기준</span>', page)
+        self.assertIn("마지막으로 확인한 값", page)
+        self.assertEqual(report._stale_html({"기준시각": None}), "")
+
+    def test_no_events_from_stale_rows(self):
+        import history
+        from events import detect_events
+        last, as_of = history.last_good_rows(self.history())["홍길동"]
+        row = history.build_stale_row(self.PLAYER, last, as_of, None, "403")
+        self.assertEqual(detect_events([row], [last]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

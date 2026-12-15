@@ -100,4 +100,42 @@ def build_row(
         "변화LP": change,
         "최근10판": recent or [],
         "오류": error,
+        "기준시각": None,   # 조회에 실패해 예전 값을 유지 중이면 그 값을 확인한 시각
+        "조회오류": None,   # 예전 값을 유지 중일 때, 이번 조회가 실패한 이유
     }
+
+
+def last_good_rows(history: list[dict]) -> dict[str, tuple[dict, str]]:
+    """플레이어별로 마지막으로 조회에 성공한 행과 그 기록 시각을 돌려준다."""
+    found: dict[str, tuple[dict, str]] = {}
+    for snap in history:
+        for p in snap.get("players", []):
+            if p.get("이름") and not p.get("오류"):
+                found[p["이름"]] = (p, snap.get("timestamp", ""))
+    return found
+
+
+def build_stale_row(
+    player: dict, last_row: dict, as_of: str, prev: dict | None, error: str | None = None,
+) -> dict:
+    """조회에 실패했을 때 '조회 실패' 대신 마지막으로 확인한 값을 이어 쓰는 행을 만든다.
+
+    팀·목표는 현재 설정을 따르고, 기준시각에 그 값을 실제로 확인한 시각을 남긴다
+    (이미 이어 쓰던 행이면 원래 시각을 유지한다).
+    """
+    goal_total = parse_goal(player["goal"])
+    total = last_row.get("누적점수")
+    prev_total = prev.get("누적점수") if prev else None
+    row = dict(last_row)
+    row.update({
+        "팀": player["team"],
+        "이름": player["name"],
+        "목표": player["goal"],
+        "목표점수": goal_total,
+        "남은LP": max(0, goal_total - total) if total is not None else None,
+        "변화LP": total - prev_total if (total is not None and prev_total is not None) else None,
+        "오류": None,
+        "기준시각": last_row.get("기준시각") or as_of,
+        "조회오류": error,
+    })
+    return row

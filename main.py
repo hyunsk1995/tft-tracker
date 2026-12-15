@@ -10,7 +10,10 @@ from achievements import update_achievements
 from config import HEARTBEAT_HOURS, LATEST_CSV, PLAYERS
 from discord_notify import send_to_discord
 from events import detect_events
-from history import build_row, load_history, load_yesterday_snapshot, save_history
+from history import (
+    build_row, build_stale_row, last_good_rows, load_history, load_yesterday_snapshot,
+    save_history,
+)
 import riot_api
 from key_status import check_key_status, expired_since
 from riot_api import (
@@ -66,13 +69,18 @@ def _key_expired_since(key_invalid: bool, key_worked: bool, was_expired: str | N
 def main() -> None:
     history = load_history()
     prev_map = load_yesterday_snapshot(history)
+    last_good = last_good_rows(history)
     rows: list[dict] = []
 
     for i, player in enumerate(PLAYERS, start=1):
         print(f"[{i}/{len(PLAYERS)}] {player['team']} {player['name']} 조회 중...")
         found, error = scrape_player(player)
         recent = None
-        if error:
+        stale = error and player["name"] in last_good
+        if stale:
+            last_row, as_of = last_good[player["name"]]
+            print(f"   ⏸ 조회 실패, {last_row.get('기준시각') or as_of} 기준 값을 유지합니다: {error}")
+        elif error:
             print(f"   ⚠ {error}")
         else:
             recent, recent_err = get_recent_placements(player["riot_id"])
@@ -80,8 +88,14 @@ def main() -> None:
                 print(f"   ⚠ 최근 전적 조회 일부 실패: {recent_err}")
             recent_txt = " ".join(f"{p}위" for p in recent) if recent else "기록 없음"
             print(f"   ✓ {format_short_rank(*found)} · 최근 10판 {recent_txt}")
-        row = build_row(player, found, error, prev_map.get(player["name"]), recent)
-        if error:
+        if stale:
+            row = build_stale_row(player, last_row, as_of, prev_map.get(player["name"]), error)
+            row.setdefault("판수", None)
+        else:
+            row = build_row(player, found, error, prev_map.get(player["name"]), recent)
+        if stale:
+            pass                      # 판수도 마지막으로 확인한 값 그대로
+        elif error:
             row["판수"] = None
         else:
             # lolchess로 조회했으면(API 실패 시) 그쪽 판수가 캐시보다 최신이다
@@ -95,12 +109,7 @@ def main() -> None:
         rows.append(row)
         time.sleep(1.5)
 
-    prev_by_name: dict[str, dict] = {}
-    for snap in history:
-        for p in snap.get("players", []):
-            if p.get("이름") and not p.get("오류"):
-                prev_by_name[p["이름"]] = p
-    prev_rows = list(prev_by_name.values())
+    prev_rows = [row for row, _ in last_good.values()]
 
     # 키 만료/복구는 상태가 바뀔 때 한 번만 알린다 (상태 파일은 아래에서 함께 발행)
     was_expired = expired_since()
@@ -120,7 +129,9 @@ def main() -> None:
 
     save_history(history, rows)
     with open(LATEST_CSV, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        # 예전 값을 이어 쓰는 행은 열 구성이 다를 수 있으므로 모든 행의 열을 합친다
+        fields = list(dict.fromkeys(key for row in rows for key in row))
+        writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
 
