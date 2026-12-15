@@ -169,5 +169,37 @@ class KeyStatusNotificationTest(unittest.TestCase):
         self.assertIsNone(key_status.expired_since())
 
 
+class PageAlertTest(unittest.TestCase):
+    def test_red_alert_only_while_expired(self):
+        import history
+        import report
+        from tests.helpers import make_row
+        with in_temp_dir(), mock.patch.object(history, "HISTORY_FILE", Path("h.json")):
+            report.build_html([make_row()], {})
+            healthy = (report.PAGES_DIR / "index.html").read_text(encoding="utf-8")
+            report.build_html([make_row()], {}, "2026-12-15T14:17:05")
+            expired = (report.PAGES_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('class="alert"', healthy)
+        self.assertIn('<div class="alert" role="alert">', expired)
+        self.assertIn("Riot API 키가 만료됐습니다 (12-15 14:17부터)", expired)
+        self.assertIn("background: #d93025", expired)
+        self.assertLess(expired.index('class="alert"'), expired.index('class="layout"'))
+
+    def test_alert_survives_odd_timestamp(self):
+        import report
+        self.assertIn("만료됐습니다<small>", report._key_alert("언젠가"))
+        self.assertEqual(report._key_alert(None), "")
+
+    def test_expired_state_for_page(self):
+        import main
+        since = "2026-12-15T14:17:05"
+        with in_temp_dir(), mock.patch.object(key_status, "API_STATUS_FILE", Path("s.json")):
+            self.assertIsNone(main._key_expired_since(False, True, None))       # 정상
+            self.assertIsNotNone(main._key_expired_since(True, False, None))    # 방금 만료 확인
+            self.assertEqual(main._key_expired_since(True, False, since), since)
+            self.assertEqual(main._key_expired_since(False, False, since), since)  # 복구 미확인
+            self.assertIsNone(main._key_expired_since(False, True, since))      # 복구
+
+
 if __name__ == "__main__":
     unittest.main()

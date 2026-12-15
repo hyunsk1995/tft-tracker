@@ -147,6 +147,12 @@ tr.recent-row td {
   color: var(--muted); font-weight: 400;
 }
 
+.alert {
+  background: #d93025; color: #fff; font-weight: 600; font-size: .92rem;
+  border-radius: 12px; padding: 12px 16px; margin-top: 16px; line-height: 1.5;
+}
+.alert small { display: block; font-weight: 400; opacity: .92; }
+
 footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 24px; }
 
 @media (max-width: 820px) {
@@ -642,7 +648,24 @@ def _leaderboard(rows: list[dict], ach: dict[str, str]) -> str:
     )
 
 
-def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
+def _key_alert(expired_since: str | None) -> str:
+    """Riot API 키가 만료된 동안 페이지 맨 위에 띄우는 빨간 경고."""
+    if not expired_since:
+        return ""
+    try:
+        since = f" ({datetime.fromisoformat(expired_since):%m-%d %H:%M}부터)"
+    except (TypeError, ValueError):
+        since = ""
+    return (
+        f'<div class="alert" role="alert">🔑 Riot API 키가 만료됐습니다{esc(since)}'
+        "<small>랭크와 게임 수는 lolchess.gg 기준이고, 최근 10판과 시즌 통계는 "
+        "키를 갱신할 때까지 멈춰 있습니다.</small></div>"
+    )
+
+
+def build_html(
+    rows: list[dict], achievements: dict[str, str], key_expired_since: str | None = None
+) -> None:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     icons = _sync_icons()
     stats = {t: _team_stats(rows, t) for t in TEAMS}
@@ -674,6 +697,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 <h1>TFT 4대4 현황</h1>
 <p>마지막 갱신 {now} · 변화는 어제 기록 기준 · 변동이 없으면 최대 {HEARTBEAT_HOURS}시간까지 갱신을 쉽니다</p>
 </header>
+{_key_alert(key_expired_since)}
 <div class="layout">
 <div class="main">{main_html}</div>
 <aside class="side">{side_html}</aside>

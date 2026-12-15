@@ -12,7 +12,7 @@ from discord_notify import send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 import riot_api
-from key_status import check_key_status
+from key_status import check_key_status, expired_since
 from riot_api import (
     current_riot_id, get_recent_placements, get_season_stats, get_solo_game_count,
 )
@@ -52,6 +52,15 @@ def _nothing_new(history: list[dict], rows: list[dict], now: datetime | None = N
         return False
     same = lambda data: json.dumps(data, ensure_ascii=False, sort_keys=True)
     return same(last.get("players")) == same(rows)
+
+
+def _key_expired_since(key_invalid: bool, key_worked: bool, was_expired: str | None) -> str | None:
+    """페이지 경고에 쓸 만료 시각. 키가 정상이면 None."""
+    if key_invalid:
+        return expired_since() or was_expired or datetime.now().isoformat(timespec="seconds")
+    if was_expired and not key_worked:
+        return was_expired      # 성공 응답을 받기 전까지는 만료로 본다
+    return None
 
 
 def main() -> None:
@@ -94,11 +103,18 @@ def main() -> None:
     prev_rows = list(prev_by_name.values())
 
     # 키 만료/복구는 상태가 바뀔 때 한 번만 알린다 (상태 파일은 아래에서 함께 발행)
+    was_expired = expired_since()
     notice = check_key_status(riot_api.key_invalid, riot_api.key_worked, _notify)
     if notice:
         print(f"Riot API 키 상태 알림: {notice.splitlines()[0]}")
+    # 페이지의 빨간 경고: 이번 실행에서 만료를 확인했거나, 만료 상태에서 아직 복구를 확인하지 못함
+    key_expired = _key_expired_since(riot_api.key_invalid, riot_api.key_worked, was_expired)
+    banner_changed = bool(key_expired) != bool(was_expired)
 
-    if not notice and not riot_api.cache_changed and _nothing_new(history, rows):
+    if (
+        not notice and not banner_changed and not riot_api.cache_changed
+        and _nothing_new(history, rows)
+    ):
         print(f"변화 없음: 기록·발행을 건너뜁니다 (최대 {HEARTBEAT_HOURS}시간 간격으로는 갱신)")
         return
 
@@ -109,7 +125,7 @@ def main() -> None:
         writer.writerows(rows)
 
     achievements = update_achievements(rows)
-    build_html(rows, achievements)
+    build_html(rows, achievements, key_expired)
     publish_failed = False
     try:
         publish_to_pages()
