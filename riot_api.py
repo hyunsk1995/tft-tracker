@@ -41,6 +41,9 @@ API_KEY = load_api_key()
 key_invalid = False   # 이번 실행에서 401/403을 받았는지 (개발용 키는 24시간마다 만료)
 key_worked = False    # 이번 실행에서 성공 응답을 한 번이라도 받았는지
 
+cache_changed = False  # 이번 실행에서 match_cache.json 내용이 실제로 바뀌었는지
+_renamed: dict[str, str] = {}          # 설정의 Riot ID -> 현재 Riot ID (닉네임이 바뀐 경우만)
+
 _session_puuids: dict[str, str] = {}   # 프로세스 동안 1회만 조회 (계정 API 절약)
 _session_set_date: str | None = None
 _session_current_set: int | None = None
@@ -132,6 +135,13 @@ def _load_match_cache() -> dict:
 
 
 def _save_match_cache(cache: dict) -> None:
+    """내용이 실제로 바뀌었을 때만 쓴다 (_updated 시각만 달라지는 쓰기는 생략)."""
+    global cache_changed
+    body = {k: v for k, v in cache.items() if k != "_updated"}
+    old = {k: v for k, v in _load_match_cache().items() if k != "_updated"}
+    if body == old:
+        return
+    cache_changed = True
     cache["_updated"] = datetime.now().isoformat(timespec="seconds")
     MATCH_CACHE_FILE.write_text(
         json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -209,7 +219,12 @@ def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
     status, body = _get_json(url)
     if status != 200:
         if cache.get(riot_id):
-            return cache[riot_id], None
+            puuid = cache[riot_id]
+            if status == 404:
+                # 설정의 Riot ID가 사라짐 = 닉네임 변경. 같은 계정의 현재 이름을 찾아 둔다.
+                _resolve_rename(riot_id, puuid)
+                _session_puuids[riot_id] = puuid
+            return puuid, None
         return None, f"계정 조회 실패: {_api_error_message(status)}"
 
     puuid = body["puuid"]
@@ -218,6 +233,20 @@ def fetch_puuid(riot_id: str) -> tuple[str | None, str | None]:
         cache[riot_id] = puuid
         _save_puuid_cache(cache)
     return puuid, None
+
+
+def _resolve_rename(riot_id: str, puuid: str) -> None:
+    status, body = _get_json(f"{ASIA_BASE}/riot/account/v1/accounts/by-puuid/{puuid}")
+    if status != 200 or not isinstance(body, dict):
+        return
+    game, tag = body.get("gameName"), body.get("tagLine")
+    if game and tag and f"{game}#{tag}".casefold() != riot_id.casefold():
+        _renamed[riot_id] = f"{game}#{tag}"
+
+
+def current_riot_id(riot_id: str) -> str:
+    """닉네임 변경이 감지됐으면 현재 Riot ID, 아니면 설정값 그대로."""
+    return _renamed.get(riot_id, riot_id)
 
 
 def fetch_rank(riot_id: str) -> tuple[tuple[str, str | None, int] | None, str | None]:
@@ -391,3 +420,28 @@ def get_solo_game_count(riot_id: str) -> int | None:
     if not isinstance(entry, dict):
         return None
     return len(entry.get("solo_ids", []))
+
+
+def get_season_stats(riot_id: str) -> dict | None:
+    """캐시에 저장된 현재 세트 솔로 경기로 {평균등수, 순방률(%), 1등 횟수}를 계산한다.
+
+    기록이 없으면 None. 추가 API 호출은 하지 않는다.
+    """
+    puuid = _session_puuids.get(riot_id) or _load_puuid_cache().get(riot_id)
+    if not puuid:
+        return None
+    entry = _load_match_cache().get(puuid)
+    if not isinstance(entry, dict):
+        return None
+    placements = entry.get("placements", {})
+    games = [
+        placements.get(m) for m in entry.get("solo_ids", [])
+        if isinstance(placements.get(m), int) and placements.get(m) > 0
+    ]
+    if not games:
+        return None
+    return {
+        "평균등수": round(sum(games) / len(games), 2),
+        "순방률": round(100 * sum(1 for g in games if g <= 4) / len(games)),
+        "1등": sum(1 for g in games if g == 1),
+    }

@@ -1,17 +1,21 @@
 import csv
+import json
 import os
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 
 from achievements import update_achievements
-from config import LATEST_CSV, PLAYERS
+from config import HEARTBEAT_HOURS, LATEST_CSV, PLAYERS
 from discord_notify import send_to_discord
 from events import detect_events
 from history import build_row, load_history, load_yesterday_snapshot, save_history
 import riot_api
 from key_status import check_key_status
-from riot_api import get_recent_placements, get_solo_game_count
+from riot_api import (
+    current_riot_id, get_recent_placements, get_season_stats, get_solo_game_count,
+)
 from publish import publish_to_pages
 from report import build_html
 from scraper import scrape_player, scraped_game_count
@@ -30,6 +34,24 @@ def _notify(message: str) -> bool:
     except Exception as e:
         print(f"⚠ Discord 전송 실패: {e}", file=sys.stderr)
         return False
+
+
+def _nothing_new(history: list[dict], rows: list[dict], now: datetime | None = None) -> bool:
+    """직전 기록과 모든 값이 같고, 그 기록이 HEARTBEAT_HOURS보다 최근이면 True.
+
+    아무도 게임을 하지 않은 시간에 똑같은 커밋이 쌓이는 것을 막는다.
+    """
+    if not history:
+        return False
+    last = history[-1]
+    try:
+        age = (now or datetime.now()) - datetime.fromisoformat(last["timestamp"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not timedelta(0) <= age < timedelta(hours=HEARTBEAT_HOURS):
+        return False
+    same = lambda data: json.dumps(data, ensure_ascii=False, sort_keys=True)
+    return same(last.get("players")) == same(rows)
 
 
 def main() -> None:
@@ -56,6 +78,11 @@ def main() -> None:
             # lolchess로 조회했으면(API 실패 시) 그쪽 판수가 캐시보다 최신이다
             scraped = scraped_game_count(player["riot_id"])
             row["판수"] = scraped if scraped is not None else get_solo_game_count(player["riot_id"])
+        row.update(get_season_stats(player["riot_id"]) or {"평균등수": None, "순방률": None, "1등": None})
+        renamed = current_riot_id(player["riot_id"])
+        if renamed != player["riot_id"]:
+            print(f"   ✏ 닉네임 변경 감지: {player['riot_id']} → {renamed} (config.py를 고쳐 주세요)")
+            row["닉네임"] = renamed
         rows.append(row)
         time.sleep(1.5)
 
@@ -65,16 +92,21 @@ def main() -> None:
             if p.get("이름") and not p.get("오류"):
                 prev_by_name[p["이름"]] = p
     prev_rows = list(prev_by_name.values())
-    save_history(history, rows)
-    with open(LATEST_CSV, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
 
     # 키 만료/복구는 상태가 바뀔 때 한 번만 알린다 (상태 파일은 아래에서 함께 발행)
     notice = check_key_status(riot_api.key_invalid, riot_api.key_worked, _notify)
     if notice:
         print(f"Riot API 키 상태 알림: {notice.splitlines()[0]}")
+
+    if not notice and not riot_api.cache_changed and _nothing_new(history, rows):
+        print(f"변화 없음: 기록·발행을 건너뜁니다 (최대 {HEARTBEAT_HOURS}시간 간격으로는 갱신)")
+        return
+
+    save_history(history, rows)
+    with open(LATEST_CSV, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
 
     achievements = update_achievements(rows)
     build_html(rows, achievements)

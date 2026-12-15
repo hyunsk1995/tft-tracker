@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 from config import DEBUG_DIR
 from parser import find_solo_rank
-from riot_api import fetch_rank
+from riot_api import current_riot_id, fetch_rank
 from tiers import APEX, ROMAN_TO_DIV, TIER_BASE
 
 NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
@@ -108,7 +108,7 @@ def scraped_game_count(riot_id: str) -> int | None:
 def scrape_player_http(player: dict) -> tuple[tuple | None, str | None]:
     try:
         request = Request(
-            build_profile_url(player["riot_id"]),
+            build_profile_url(current_riot_id(player["riot_id"])),
             headers={
                 "User-Agent": "Mozilla/5.0",
                 "Accept-Language": "ko-KR,ko;q=0.9",

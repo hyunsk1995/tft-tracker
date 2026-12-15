@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import (
+    HEARTBEAT_HOURS,
     PAGES_DIR,
     POINTS,
     TAUNT_BEHIND,
@@ -123,6 +124,8 @@ section.trend.focus g.series { opacity: .15; }
 section.trend.focus g.series.active { opacity: 1; }
 .trend-hint { color: var(--muted); font-size: .75rem; padding: 0 16px; margin: 2px 0 0; }
 .eta { margin-left: 12px; color: var(--muted); }
+.stats { margin-left: 12px; color: var(--muted); white-space: nowrap; }
+.stats b { color: var(--text); font-weight: 600; }
 
 tr.recent-row td {
   border-top: none; padding-top: 0; padding-bottom: 10px;
@@ -158,7 +161,7 @@ footer { color: var(--muted); font-size: .8rem; text-align: center; margin-top: 
 TREND_SCRIPT = """
 <script>
 (function () {
-  var section = document.querySelector('section.trend');
+  var section = document.querySelector('section.trend.players');
   if (!section) return;
   var buttons = section.querySelectorAll('.legend-item');
   var groups = section.querySelectorAll('g.series');
@@ -239,7 +242,18 @@ def _change_html(chg: int) -> str:
     return f'<span class="{cls}">{chg:+d} LP</span>'
 
 
-def _recent_html(recent: list, eta: str = "") -> str:
+def _stats_html(r: dict) -> str:
+    """시즌 통계 한 줄: 평균 등수 · 순방률 · 1등 횟수. 기록이 없으면 빈 문자열."""
+    avg = r.get("평균등수")
+    if avg is None:
+        return ""
+    return (
+        f'<span class="stats">평균 <b>{avg:.2f}</b>위 · 순방 <b>{esc(r.get("순방률"))}%</b>'
+        f' · 1등 <b>{esc(r.get("1등"))}</b>회</span>'
+    )
+
+
+def _recent_html(recent: list, eta: str = "", stats: str = "") -> str:
     """lolchess 스타일 고정 10칸. 왼쪽부터 최신순, 기록 없는 칸은 '-'.
     1~4위는 금/은/동/파랑, 5~8위는 회색."""
     boxes = []
@@ -250,7 +264,7 @@ def _recent_html(recent: list, eta: str = "") -> str:
         else:
             boxes.append('<span class="pl pl-empty">-</span>')
     eta_html = f'<span class="eta">{esc(eta)}</span>' if eta else ""
-    return f'<span class="recent-label">최근 10</span>{"".join(boxes)}{eta_html}'
+    return f'<span class="recent-label">최근 10</span>{"".join(boxes)}{stats}{eta_html}'
 
 
 def _fmt_eta(hours: float) -> str:
@@ -273,9 +287,6 @@ def _compute_etas(history: list[dict], rows: list[dict], window_hours: int = 24)
     except (KeyError, ValueError):
         return {}
     cutoff = latest_ts - timedelta(hours=window_hours)
-    window = [h for h in history if datetime.fromisoformat(h["timestamp"]) >= cutoff]
-    if len(window) < 2:
-        return {}
 
     etas: dict[str, str] = {}
     for r in rows:
@@ -283,14 +294,21 @@ def _compute_etas(history: list[dict], rows: list[dict], window_hours: int = 24)
         if r.get("오류") or rem is None or rem <= 0:
             continue
         pts = [
-            (h["timestamp"], p["누적점수"])
-            for h in window
+            (datetime.fromisoformat(h["timestamp"]), p["누적점수"])
+            for h in history
             for p in h["players"]
             if p["이름"] == name and p.get("누적점수") is not None and not p.get("오류")
         ]
+        # 변화 없는 시간대는 기록이 드물 수 있으므로, 구간 시작 시점의 점수는
+        # 그 직전 기록을 이어받는다 (구간 안의 첫 기록부터 재면 속도가 부풀려진다)
+        before = [pt for pt in pts if pt[0] <= cutoff]
+        inside = [pt for pt in pts if pt[0] > cutoff]
+        if before:
+            inside.insert(0, (cutoff, before[-1][1]))
+        pts = inside
         if len(pts) < 2:
             continue
-        hours = (datetime.fromisoformat(pts[-1][0]) - datetime.fromisoformat(pts[0][0])).total_seconds() / 3600
+        hours = (pts[-1][0] - pts[0][0]).total_seconds() / 3600
         if hours <= 0:
             continue
         rate = (pts[-1][1] - pts[0][1]) / hours
@@ -428,9 +446,85 @@ def _trend_section(history: list[dict]) -> str:
         for (name, _), color in zip(last, TREND_COLORS)
     )
     return (
-        f'<section class="trend"><h2>📈 누적 LP 추이 (시간별)</h2>'
+        f'<section class="trend players"><h2>📈 누적 LP 추이 (시간별)</h2>'
         f'<div class="trend-legend">{legend}</div>'
         f'{svg}</section>'
+    )
+
+
+def _team_series(history: list[dict]) -> dict[str, list[tuple[datetime, int]]]:
+    """팀별 (시각, 남은 LP 합). 팀원 중 조회 실패가 있는 기록은 그 팀에서 뺀다."""
+    series: dict[str, list[tuple[datetime, int]]] = {t: [] for t in TEAMS}
+    for h in history:
+        try:
+            t = datetime.fromisoformat(h["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for team in TEAMS:
+            members = [p for p in h.get("players", []) if p.get("팀") == team]
+            if members and all(
+                p.get("남은LP") is not None and not p.get("오류") for p in members
+            ):
+                series[team].append((t, sum(p["남은LP"] for p in members)))
+    return series
+
+
+def _team_trend_section(history: list[dict]) -> str:
+    """두 팀의 남은 LP 합계 추이. 선이 아래에 있을수록 목표에 가깝다."""
+    series = {t: pts for t, pts in _team_series(history).items() if len(pts) >= 2}
+    if len(series) < 2:
+        return ""
+    all_pts = [pt for pts in series.values() for pt in pts]
+    tmin, tmax = min(t for t, _ in all_pts), max(t for t, _ in all_pts)
+    if tmin == tmax:
+        return ""
+    span = (tmax - tmin).total_seconds()
+    ys = [v for _, v in all_pts]
+    ymin, ymax = min(ys), max(ys)
+    pad = max((ymax - ymin) * 0.08, 30)
+    ymin, ymax = max(0, ymin - pad), ymax + pad
+
+    W, H = 1040, 220
+    PL, PR, PT, PB = 64, 96, 14, 30
+
+    def X(t: datetime) -> float:
+        return PL + (W - PL - PR) * (t - tmin).total_seconds() / span
+
+    def Y(v: float) -> float:
+        return PT + (H - PT - PB) * (1 - (v - ymin) / (ymax - ymin))
+
+    parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="팀별 남은 LP 합계 추이">']
+    for i in range(5):
+        v = ymin + (ymax - ymin) * i / 4
+        y = Y(v)
+        parts.append(f'<line class="grid" x1="{PL}" y1="{y:.1f}" x2="{W - PR}" y2="{y:.1f}"/>')
+        parts.append(f'<text x="{PL - 8}" y="{y + 4:.1f}" text-anchor="end">{v:,.0f}</text>')
+        t = tmin + (tmax - tmin) * i / 4
+        parts.append(
+            f'<text x="{X(t):.1f}" y="{H - 8}" text-anchor="middle">{t:%m-%d %H시}</text>'
+        )
+
+    # 끝 라벨이 겹치지 않게 최소 간격을 둔다
+    ends = sorted(((Y(pts[-1][1]), team) for team, pts in series.items()))
+    label_y = {}
+    for i, (y, team) in enumerate(ends):
+        label_y[team] = y if i == 0 else max(y, label_y[ends[i - 1][1]] + 14)
+
+    for team, pts in series.items():
+        color = TREND_COLORS[TEAMS.index(team)]
+        points = " ".join(f"{X(t):.1f},{Y(v):.1f}" for t, v in pts)
+        lt, lv = pts[-1]
+        parts.append(
+            f'<polyline points="{points}" stroke="{color}"/>'
+            f'<circle cx="{X(lt):.1f}" cy="{Y(lv):.1f}" r="3.5" fill="{color}"/>'
+            f'<text x="{W - PR + 8}" y="{label_y[team] + 4:.1f}" '
+            f'style="fill:{color};font-weight:700">{esc(team)} {lv:,}</text>'
+        )
+    parts.append("</svg>")
+    return (
+        '<section class="trend"><h2>⚔️ 팀별 남은 LP 합계</h2>'
+        '<p class="trend-hint">선이 아래에 있는 팀이 앞서고 있습니다</p>'
+        f'{"".join(parts)}</section>'
     )
 
 
@@ -467,7 +561,9 @@ def _player_row(r: dict, icons: dict[str, str], etas: dict[str, str]) -> str:
 
     rank_cell = _icon_html(_rank_key(r["현재랭크"]), icons) + esc(rank_text(r["현재랭크"]))
     goal_cell = _icon_html(_goal_key(r["목표"]), icons) + esc(goal_text(r["목표"]))
-    recent_cell = _recent_html(r.get("최근10판") or [], etas.get(r["이름"], ""))
+    recent_cell = _recent_html(
+        r.get("최근10판") or [], etas.get(r["이름"], ""), _stats_html(r)
+    )
 
     return (
         f'<tr><td class="name">{name_cell}</td>'
@@ -552,7 +648,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
     stats = {t: _team_stats(rows, t) for t in TEAMS}
     a, b = stats["A팀"], stats["B팀"]
     hist = load_history()
-    trend = _trend_section(hist)
+    trend = _team_trend_section(hist) + _trend_section(hist)
     etas = _compute_etas(hist, rows)
 
     summary = (
@@ -576,7 +672,7 @@ def build_html(rows: list[dict], achievements: dict[str, str]) -> None:
 <div class="wrap">
 <header>
 <h1>TFT 4대4 현황</h1>
-<p>마지막 갱신 {now} · 변화는 어제 기록 기준</p>
+<p>마지막 갱신 {now} · 변화는 어제 기록 기준 · 변동이 없으면 최대 {HEARTBEAT_HOURS}시간까지 갱신을 쉽니다</p>
 </header>
 <div class="layout">
 <div class="main">{main_html}</div>
