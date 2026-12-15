@@ -47,7 +47,7 @@ body {
   margin: 0; background: var(--bg); color: var(--text);
   font-family: -apple-system, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
 }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 24px 16px 48px; }
 header h1 { margin: 0 0 4px; font-size: 1.6rem; }
 header p { margin: 0; color: var(--muted); font-size: .9rem; }
 
