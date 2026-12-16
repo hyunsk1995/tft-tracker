@@ -111,9 +111,11 @@
       "KR_8506833248": 6,
       "KR_8507045222": 8,
       "KR_8506979414": 8,
-      "KR_8507095899": 3
+      "KR_8507095899": 3,
+      "KR_8507221373": 1
     },
     "solo_ids": [
+      "KR_8507221373",
       "KR_8507095899",
       "KR_8507045222",
       "KR_8506979414",
@@ -222,7 +224,7 @@
     ],
     "scan_complete": true
   },
-  "_updated": "2026-12-17T00:17:40",
+  "_updated": "2026-12-17T01:17:12",
   "53ayg8_lm0mj-OVF9GhHVTvSNqVgM661zs0UGGzfNbdfNslaQanZBeqt5FvZhImF-cvSFK3rqm5cqQ": {
     "set": 19,
     "placements": {
