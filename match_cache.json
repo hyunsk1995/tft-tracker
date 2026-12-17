@@ -238,7 +238,7 @@
     ],
     "scan_complete": true
   },
-  "_updated": "2026-12-18T02:17:35",
+  "_updated": "2026-12-18T03:17:23",
   "53ayg8_lm0mj-OVF9GhHVTvSNqVgM661zs0UGGzfNbdfNslaQanZBeqt5FvZhImF-cvSFK3rqm5cqQ": {
     "set": 19,
     "placements": {
@@ -704,9 +704,13 @@
       "KR_8508759078": 6,
       "KR_8508694662": 7,
       "KR_8508793898": 8,
-      "KR_8508850268": 7
+      "KR_8508850268": 7,
+      "KR_8508927008": 7,
+      "KR_8508879448": 4
     },
     "solo_ids": [
+      "KR_8508927008",
+      "KR_8508879448",
       "KR_8508850268",
       "KR_8508793898",
       "KR_8508759078",
